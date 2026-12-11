@@ -15,6 +15,7 @@ let package = Package(
         .package(path: "../Channels"),
         .package(path: "../EmoteSources"),
         .package(path: "../ChatModel"),
+        .package(path: "../Playback"),
         .package(url: "https://github.com/AndrewBeshay/TwitchKit.git", exact: "0.3.4"),
         // Nuke for image loading + caching. Profile-guided choice:
         // chat-row badges and emotes recycle constantly during scroll;
@@ -38,6 +39,7 @@ let package = Package(
                 "Channels",
                 "EmoteSources",
                 "ChatModel",
+                "Playback",
                 .product(name: "TwitchKit", package: "TwitchKit"),
                 // Nuke = the loading pipeline (no SwiftUI surface).
                 // NukeUI = the SwiftUI wrapper with LazyImage.
@@ -54,6 +56,7 @@ let package = Package(
             dependencies: [
                 "Features",
                 "ChatModel",
+                "Playback",
                 // Imported directly by test files (fixtures, endpoints,
                 // accounts) — declared rather than reached through Features.
                 "Core",

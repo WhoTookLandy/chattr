@@ -16,7 +16,7 @@ Core  DesignSystem          ← leaves: zero internal deps
   ↑
 EmoteSources  Accounts       ← depend on Core (DesignSystem: Features only)
   ↑
-ChatModel(+EmoteSources)
+ChatModel(+EmoteSources)  Playback(+Core,Accounts)
   ↑
 Channels(+Accounts,EmoteSources,ChatModel)
   ↑

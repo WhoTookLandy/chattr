@@ -1,4 +1,5 @@
 import SwiftUI
+import Playback
 import Core
 
 extension ChatTabsModel {

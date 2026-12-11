@@ -1,6 +1,8 @@
 #if os(iOS)
 import Testing
+import UIKit
 import Core
+@testable import Playback
 @testable import Features
 
 /// When the chat header collapses and the nav bar carries the stream's
@@ -10,9 +12,25 @@ import Core
 @MainActor
 @Suite("Condensed stream mode")
 struct CondensedStreamModeTests {
+    private final class StubEngine: StreamEngine {
+        let view = UIView()
+        let kind: StreamEngineKind
+        init(kind: StreamEngineKind) { self.kind = kind }
+        func teardown() {}
+    }
+
+    private func makeCenter() -> PlaybackCenter {
+        PlaybackCenter(makeEngine: { request, _ in
+            switch request {
+            case .native: return StubEngine(kind: .native)
+            case .web: return StubEngine(kind: .web)
+            }
+        })
+    }
+
     @Test("Audio-only on a live, expanded channel is condensed")
     func audioOnly() {
-        let center = FakeStreamEngines().center()
+        let center = makeCenter()
         #expect(CondensedStreamMode.resolve(
             channelId: "1", isLive: true, isExpanded: true, audioOnly: true, playback: center
         ) == .audioOnly)
@@ -20,7 +38,7 @@ struct CondensedStreamModeTests {
 
     @Test("Video hidden, offline, no channel or no player: nothing condensed")
     func gates() {
-        let center = FakeStreamEngines().center()
+        let center = makeCenter()
         #expect(CondensedStreamMode.resolve(
             channelId: "1", isLive: true, isExpanded: false, audioOnly: true, playback: center
         ) == nil)
@@ -37,7 +55,7 @@ struct CondensedStreamModeTests {
 
     @Test("Watching video normally is not condensed")
     func watchingVideo() {
-        let center = FakeStreamEngines().center()
+        let center = makeCenter()
         #expect(CondensedStreamMode.resolve(
             channelId: "1", isLive: true, isExpanded: true, audioOnly: false, playback: center
         ) == nil)
@@ -45,7 +63,7 @@ struct CondensedStreamModeTests {
 
     @Test("After the native engine fails, audio-only shows the video, not the condensed header")
     func nativeFailureShowsVideo() {
-        let center = FakeStreamEngines().center()
+        let center = makeCenter()
         center.controller.nativeFailed = true
         #expect(CondensedStreamMode.resolve(
             channelId: "1", isLive: true, isExpanded: true, audioOnly: true, playback: center
@@ -54,7 +72,7 @@ struct CondensedStreamModeTests {
 
     @Test("The playing channel's stream in picture in picture is condensed; audio-only wins over it")
     func pictureInPicture() {
-        let center = FakeStreamEngines().center()
+        let center = makeCenter()
         center.play(
             ChannelDescriptor(
                 channelId: "1", channelLoginName: "x",

@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import Playback
 import Accounts
 
 /// Keeps `ChannelStatusStore` refreshing any pinned background-audio channels
