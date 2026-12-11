@@ -106,8 +106,8 @@ struct AnonymousChatReaderTests {
     }
 
     @Test("A Twitch emote reference can be built from an id")
-    func reference() throws {
-        let reference = try #require(AnonymousChatReader.twitchEmoteReference(id: "25"))
+    func reference() {
+        let reference = AnonymousChatReader.twitchEmoteReference(id: "25")
         #expect(reference.id == "25")
         #expect(reference.format == ["static"])
     }

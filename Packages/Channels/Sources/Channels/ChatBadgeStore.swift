@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Accounts
+import ChatModel
 import TwitchKit
 import Core
 import os
@@ -218,7 +219,7 @@ public final class ChatBadgeStore {
     /// Resolves a per-message badge list to drawable entries, preserving order
     /// and dropping any whose `(setId, id)` aren't in our cached sets (rare —
     /// happens when Twitch ships a new badge type after our last fetch).
-    public func entries(for badges: [ChatBadge]) -> [ChatBadgeEntry] {
+    public func entries(for badges: [ChatBadgeReference]) -> [ChatBadgeEntry] {
         // Register an `@Observable` dependency on `entries` even on cache
         // hits (since `resolvedCache` is `@ObservationIgnored`), so SwiftUI
         // views calling `entries(for:)` directly re-render once badges load.
@@ -257,7 +258,7 @@ public final class ChatBadgeStore {
     }
 
     /// Exact `(setId, id)`-sequence comparison, without building a key array.
-    private static func sameKeys(_ keys: [ChatBadgeKey], as badges: [ChatBadge]) -> Bool {
+    private static func sameKeys(_ keys: [ChatBadgeKey], as badges: [ChatBadgeReference]) -> Bool {
         guard keys.count == badges.count else { return false }
         for (key, badge) in zip(keys, badges) where key.setId != badge.setId || key.id != badge.id {
             return false

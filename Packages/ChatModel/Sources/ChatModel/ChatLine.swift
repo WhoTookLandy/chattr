@@ -1,13 +1,9 @@
 import Foundation
-import TwitchKit
 
-// TwitchKit imported for `ChatBadge` — we carry the original (unresolved)
-// badge array on the line so consumers with a badge resolver in scope
-// (chattr's `ChatBadgeStore` lookup) can map setId/id → CDN URL on the
-// rendering side. Keeping the raw badges here (vs pre-resolving them into
-// `AuthorBadge`) means the Normalizer doesn't have to know about
-// `ChatBadgeStore`, preserving the "ChatModel doesn't depend on Features"
-// invariant.
+// Badges are carried as platform-neutral `ChatBadgeReference` values so
+// `ChatModel` stays decoupled from TwitchKit while consumers with a badge
+// resolver (`ChatBadgeStore`) can still resolve `(setId, id)` → CDN URL at
+// render time.
 
 /// One display-ready line of chat. The Normalizer produces these from
 /// `TwitchKit.ChatMessage`; the renderer (`ChatRow` in the Features
@@ -68,7 +64,7 @@ public struct ChatLine: Sendable, Equatable, Identifiable {
     /// Helix, can race the EmoteIndex). Carrying the raw set lets a
     /// later resolver fill in `authorBadges` retroactively without
     /// losing data.
-    public let originalBadges: [ChatBadge]
+    public let originalBadges: [ChatBadgeReference]
 
     /// User ID of the author. Used to match against
     /// `clear_user_messages` events (mod timeouts/bans hide all messages
@@ -445,7 +441,7 @@ public struct ChatLine: Sendable, Equatable, Identifiable {
         id: String,
         kind: Kind = .message,
         authorBadges: [AuthorBadge] = [],
-        originalBadges: [ChatBadge] = [],
+        originalBadges: [ChatBadgeReference] = [],
         authorUserId: String = "",
         authorDisplayName: String,
         authorUserLogin: String = "",

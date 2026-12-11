@@ -1,4 +1,5 @@
 import Foundation
+import Channels
 import TwitchKit
 import ChatModel
 
@@ -24,7 +25,7 @@ struct SelfChatter {
     /// echo. Empty until the session's first echo — there's no cheap Helix
     /// endpoint for "my badges in channel X", so the first message renders
     /// badge-less and every one after is styled.
-    var badges: [ChatBadge] = []
+    var badges: [ChatBadgeReference] = []
 
     /// Whether the signed-in user wrote `message`.
     func wrote(_ message: ChatMessage) -> Bool {
@@ -35,7 +36,7 @@ struct SelfChatter {
     /// Twitch's authoritative styling for this channel.
     mutating func learnStyle(fromOwnEcho message: ChatMessage) {
         if !message.color.isEmpty { color = message.color }
-        if !message.badges.isEmpty { badges = message.badges }
+        if !message.badges.isEmpty { badges = message.badges.map(ChatBadgeReference.init) }
     }
 
     /// The row shown the instant the user sends `text`, dimmed as `.sending`

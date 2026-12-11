@@ -1,8 +1,6 @@
 import Foundation
 import ChatModel
 import EmoteSources
-import TwitchKit
-import os
 
 /// One guest chat message as IRC delivered it. Kept beside its built
 /// `ChatLine` so the line can be rebuilt when the emote table arrives.
@@ -110,11 +108,8 @@ enum GuestIRC {
         for span in spans where span.start >= cursor && span.end < scalars.count {
             runs += words(cursor..<span.start)
             let name = String(String.UnicodeScalarView(scalars[span.start...span.end]))
-            if let reference = twitchEmoteReference(id: span.id) {
-                runs.append(.twitchEmote(reference: reference, displayName: name))
-            } else {
-                runs += words(span.start..<(span.end + 1))
-            }
+            let reference = twitchEmoteReference(id: span.id)
+            runs.append(.twitchEmote(reference: reference, displayName: name))
             cursor = span.end + 1
         }
         runs += words(cursor..<scalars.count)
@@ -123,34 +118,10 @@ enum GuestIRC {
 
     // MARK: - Twitch emote references
 
-    /// References already built, by emote id. A busy chat repeats the same
-    /// few emotes thousands of times; each used to cost a JSON round trip.
-    private static let references = OSAllocatedUnfairLock<[String: EmoteReference]>(initialState: [:])
-
-    /// Enough for any one channel's emotes; past it the cache starts over
-    /// rather than growing for as long as the app runs.
-    private static let referenceCacheLimit = 4_096
-
-    /// `EmoteReference` has no public initializer; it decodes from the
-    /// EventSub JSON shape (snake_case), so build it that way, once per id.
     /// Static format only: IRC doesn't say whether an emote is animated,
     /// and requesting the animated variant of a static emote 404s.
-    static func twitchEmoteReference(id: String) -> EmoteReference? {
-        if let cached = references.withLock({ $0[id] }) {
-            return cached
-        }
-        let json: [String: Any] = ["id": id, "emote_set_id": "", "format": ["static"]]
-        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let reference = try? decoder.decode(EmoteReference.self, from: data) else { return nil }
-        references.withLock { cache in
-            if cache.count >= referenceCacheLimit {
-                cache.removeAll(keepingCapacity: true)
-            }
-            cache[id] = reference
-        }
-        return reference
+    static func twitchEmoteReference(id: String) -> PlatformEmoteReference {
+        PlatformEmoteReference(id: id, emoteSetId: "", format: ["static"])
     }
 }
 

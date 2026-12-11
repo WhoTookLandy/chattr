@@ -1,6 +1,5 @@
 import Foundation
 import EmoteSources
-import TwitchKit
 
 /// One inline run inside a chat message.
 ///
@@ -54,11 +53,10 @@ public enum LineRun: Sendable, Equatable {
     /// from a text token that matched a known emote name.
     case emote(Emote)
 
-    /// A Twitch-native emote — comes pre-resolved inside the EventSub
-    /// payload's `ChatFragment.emote`. Carries the full `EmoteReference`
-    /// so the renderer can construct the correct Twitch CDN URL with
-    /// format/theme/scale variants.
-    case twitchEmote(reference: EmoteReference, displayName: String)
+    /// A platform-native Twitch emote — carries the neutral
+    /// `PlatformEmoteReference` so the renderer can construct the CDN URL
+    /// with format/theme/scale variants without `ChatModel` importing TwitchKit.
+    case twitchEmote(reference: PlatformEmoteReference, displayName: String)
 
     /// A `@username` mention. `isMe` is true when the mentioned login
     /// matches the current user — drives the "highlighted" message

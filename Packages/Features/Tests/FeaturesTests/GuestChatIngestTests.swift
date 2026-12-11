@@ -62,9 +62,9 @@ struct GuestChatIngestTests {
     // MARK: - Emote references
 
     @Test("Asking for the same Twitch emote twice gives the same reference")
-    func referencesAreStablePerId() throws {
-        let first = try #require(GuestIRC.twitchEmoteReference(id: "guest-ingest-25"))
-        let second = try #require(GuestIRC.twitchEmoteReference(id: "guest-ingest-25"))
+    func referencesAreStablePerId() {
+        let first = GuestIRC.twitchEmoteReference(id: "guest-ingest-25")
+        let second = GuestIRC.twitchEmoteReference(id: "guest-ingest-25")
         #expect(first == second)
         #expect(first.id == "guest-ingest-25")
         #expect(first.format == ["static"])

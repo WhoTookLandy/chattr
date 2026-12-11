@@ -2,7 +2,6 @@ import Testing
 import Foundation
 @testable import ChatModel
 import EmoteSources
-import TwitchKit
 
 // Normalizer is a pure sync function — these tests are trivial fixture-in /
 // expectation-out. Each test exercises one tokenization rule:
@@ -76,68 +75,48 @@ private func mentionSpec(_ text: String, login: String, userName: String? = nil)
     )
 }
 
-/// Build a `ChatMessage` by JSON-decoding a real EventSub-shaped fixture.
-/// Only the fields the Normalizer reads are populated meaningfully; the
-/// others get safe defaults so the struct decodes.
+/// Build a platform-neutral `IncomingChatMessage` fixture directly without
+/// any platform SDK dependency.
 private func makeMessage(
     messageId: String = "m1",
     chatterUserName: String = "tester",
     fragments: [FragmentSpec],
     replyToLogin: String? = nil
-) -> ChatMessage {
-    let fragmentsJSON = fragments.map { spec -> [String: Any] in
-        var dict: [String: Any] = ["type": spec.kind.rawValue, "text": spec.text]
+) -> IncomingChatMessage {
+    let neutralFragments: [IncomingChatFragment] = fragments.map { spec in
         switch spec.kind {
+        case .text:
+            return .text(spec.text)
         case .emote:
-            dict["emote"] = [
-                "id": spec.emoteId ?? "",
-                "emote_set_id": "0",
-            ]
+            return .emote(
+                reference: PlatformEmoteReference(id: spec.emoteId ?? "", emoteSetId: "0", format: ["static"]),
+                text: spec.text
+            )
         case .mention:
-            dict["mention"] = [
-                "user_id": "0",
-                "user_login": spec.mentionLogin ?? "",
-                "user_name": spec.mentionUserName ?? "",
-            ]
-        case .text, .cheermote:
-            break
+            return .mention(userLogin: spec.mentionLogin ?? "")
+        case .cheermote:
+            return .cheermote(prefix: "cheer", bits: 100, tier: 1)
         }
-        return dict
     }
-    var messageJSON: [String: Any] = [
-        "message_id": messageId,
-        "broadcaster_user_id": "1",
-        "broadcaster_user_login": "broadcaster",
-        "broadcaster_user_name": "Broadcaster",
-        "chatter_user_id": "2",
-        "chatter_user_login": chatterUserName.lowercased(),
-        "chatter_user_name": chatterUserName,
-        "message": [
-            "text": fragments.map(\.text).joined(),
-            "fragments": fragmentsJSON,
-        ],
-        "color": "",
-        "badges": [],
-        "message_type": "text",
-    ]
-    if let replyToLogin {
-        messageJSON["reply"] = [
-            "parent_message_id": "parent1",
-            "parent_message_body": "the parent body",
-            "parent_user_id": "9",
-            "parent_user_login": replyToLogin,
-            "parent_user_name": replyToLogin,
-            "thread_message_id": "thread1",
-            "thread_user_id": "9",
-            "thread_user_login": replyToLogin,
-            "thread_user_name": replyToLogin,
-        ]
+    let reply = replyToLogin.map { login in
+        IncomingChatReply(
+            parentMessageId: "parent1",
+            parentUserLogin: login,
+            parentUserName: login,
+            parentMessageBody: "the parent body",
+            threadMessageId: "thread1"
+        )
     }
-    let data = try! JSONSerialization.data(withJSONObject: messageJSON)
-    // TwitchKit decodes EventSub payloads with `convertFromSnakeCase`.
-    let decoder = JSONDecoder()
-    decoder.keyDecodingStrategy = .convertFromSnakeCase
-    return try! decoder.decode(ChatMessage.self, from: data)
+    return IncomingChatMessage(
+        messageId: messageId,
+        chatterUserId: "2",
+        chatterUserLogin: chatterUserName.lowercased(),
+        chatterUserName: chatterUserName,
+        color: "",
+        badges: [],
+        fragments: neutralFragments,
+        reply: reply
+    )
 }
 
 // MARK: - Tests
@@ -410,20 +389,11 @@ struct NormalizerTokenizationTests {
 
     @Test("Raid lines use the caller-minted id and timestamp")
     func raidLineIdentityIsCallerMinted() throws {
-        let json = """
-        {
-            "from_broadcaster_user_id": "77",
-            "from_broadcaster_user_login": "raider",
-            "from_broadcaster_user_name": "Raider",
-            "to_broadcaster_user_id": "1",
-            "to_broadcaster_user_login": "broadcaster",
-            "to_broadcaster_user_name": "Broadcaster",
-            "viewers": 42
-        }
-        """
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let raid = try decoder.decode(EventSubRaid.self, from: Data(json.utf8))
+        let raid = IncomingChatRaid(
+            fromBroadcasterUserId: "77",
+            fromBroadcasterUserName: "Raider",
+            viewers: 42
+        )
 
         let id = Normalizer.raidLineID(fromBroadcasterUserId: raid.fromBroadcasterUserId, receivedAt: testStamp)
         #expect(id == "raid-77-1700000000000")
@@ -438,58 +408,31 @@ struct NormalizerTokenizationTests {
 
     @Test("Announcement notification tokenizes Twitch + third-party emotes, mentions, badges, and color")
     func announcementTokenizesEmotesAndCarriesMetadata() throws {
-        let json = """
-        {
-            "broadcaster_user_id": "1",
-            "broadcaster_user_login": "hello_kiko",
-            "broadcaster_user_name": "hello_kiko",
-            "chatter_user_id": "1001",
-            "chatter_user_login": "streamelements",
-            "chatter_user_name": "StreamElements",
-            "color": "#5B99FF",
-            "badges": [
-                { "set_id": "moderator", "id": "1", "info": "" }
+        let notice = IncomingChatNotice(
+            messageId: "ann-1",
+            chatterUserId: "1001",
+            chatterUserLogin: "streamelements",
+            chatterUserName: "StreamElements",
+            color: "#5B99FF",
+            badges: [ChatBadgeReference(setId: "moderator", id: "1")],
+            systemMessage: "",
+            messageText: "Check out @Landy keekoLove KEKW",
+            fragments: [
+                .text("Check out "),
+                .mention(userLogin: "landy"),
+                .text(" "),
+                .emote(
+                    reference: PlatformEmoteReference(id: "emotesv2_abc123", emoteSetId: "999", format: ["static"]),
+                    text: "keekoLove"
+                ),
+                .text(" KEKW"),
             ],
-            "system_message": "",
-            "message_id": "ann-1",
-            "message": {
-                "text": "Check out @Landy keekoLove KEKW",
-                "fragments": [
-                    { "type": "text", "text": "Check out " },
-                    {
-                        "type": "mention",
-                        "text": "@Landy",
-                        "mention": {
-                            "user_id": "42",
-                            "user_login": "landy",
-                            "user_name": "Landy"
-                        }
-                    },
-                    { "type": "text", "text": " " },
-                    {
-                        "type": "emote",
-                        "text": "keekoLove",
-                        "emote": {
-                            "id": "emotesv2_abc123",
-                            "emote_set_id": "999",
-                            "owner_id": "1",
-                            "format": ["static"]
-                        }
-                    },
-                    { "type": "text", "text": " KEKW" }
-                ]
-            },
-            "notice_type": "announcement",
-            "announcement": { "color": "PURPLE" }
-        }
-        """
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let notification = try decoder.decode(EventSubChatNotification.self, from: Data(json.utf8))
+            payload: .announcement(colorName: "PURPLE")
+        )
 
         let kekw = makeEmote("KEKW")
         let line = try #require(Normalizer.line(
-            from: notification,
+            from: notice,
             emoteSnapshot: ["KEKW": kekw],
             currentUserLogin: "landy",
             timestamp: testStamp
@@ -519,32 +462,19 @@ struct NormalizerTokenizationTests {
 
     @Test("Announcement falls back to plain message.text with third-party emotes when fragments are empty")
     func announcementFallbackWithoutFragments() throws {
-        let json = """
-        {
-            "broadcaster_user_id": "1",
-            "broadcaster_user_login": "hello_kiko",
-            "broadcaster_user_name": "hello_kiko",
-            "chatter_user_id": "1001",
-            "chatter_user_login": "modbot",
-            "chatter_user_name": "ModBot",
-            "badges": [],
-            "system_message": "",
-            "message_id": "ann-2",
-            "message": {
-                "text": "Welcome KEKW",
-                "fragments": []
-            },
-            "notice_type": "announcement",
-            "announcement": { "color": "BLUE" }
-        }
-        """
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let notification = try decoder.decode(EventSubChatNotification.self, from: Data(json.utf8))
+        let notice = IncomingChatNotice(
+            messageId: "ann-2",
+            chatterUserId: "1001",
+            chatterUserLogin: "modbot",
+            chatterUserName: "ModBot",
+            messageText: "Welcome KEKW",
+            fragments: [],
+            payload: .announcement(colorName: "BLUE")
+        )
 
         let kekw = makeEmote("KEKW")
         let line = try #require(Normalizer.line(
-            from: notification,
+            from: notice,
             emoteSnapshot: ["KEKW": kekw],
             timestamp: testStamp
         ))

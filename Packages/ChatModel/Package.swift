@@ -2,24 +2,23 @@
 
 import PackageDescription
 
-// ChatModel: the presentation-layer types between TwitchKit's raw
-// ChatMessage and the SwiftUI rows that render chat. Owns:
+// ChatModel: the platform-neutral presentation-layer types between incoming
+// chat events and the SwiftUI rows that render chat. Owns:
 //
-//   - ChatLine: a display-ready message line (id, badges, runs, …)
-//   - LineRun:  a single inline piece of a message (text, emote, mention)
-//   - Normalizer: pure sync function ChatMessage + EmoteIndex → ChatLine
+//   - ChatLine / LineRun: display-ready message lines and inline runs
+//   - PlatformSeam: neutral incoming message/notice/badge/emote shapes
+//   - Normalizer: pure sync function IncomingChatMessage + EmoteIndex → ChatLine
+//   - IRCTagParser: shared IRCv3 tag/emote/ACTION parser
 //
 // Dependency direction (this package depends on these — nothing in this
 // list depends back, preventing cycles):
 //
 //   ChatModel
-//     ├─ EmoteSources      (Emote type + EmoteIndex snapshot access)
-//     └─ TwitchKit         (ChatMessage / ChatFragment / EmoteReference input shape)
+//     └─ EmoteSources      (Emote type + EmoteIndex snapshot access)
 //
-// Notably ChatModel does NOT depend on Features or Channels — those packages
-// import ChatModel later (Channels does so in Phase 2.3 Task 11 when
-// ChannelSession starts emitting ChatLine; Features does so today via the
-// per-channel render path).
+// ChatModel intentionally does NOT depend on TwitchKit, Channels, or Features:
+// platform adapters live in Channels so adding another chat platform never
+// ripples into ChatModel.
 
 let package = Package(
     name: "ChatModel",
@@ -29,16 +28,12 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../EmoteSources"),
-        // TwitchKit is a direct dependency (not transitive):
-        // ChatModel needs TwitchKit.ChatMessage as input to Normalizer.
-        .package(url: "https://github.com/AndrewBeshay/TwitchKit.git", exact: "0.3.4"),
     ],
     targets: [
         .target(
             name: "ChatModel",
             dependencies: [
                 "EmoteSources",
-                .product(name: "TwitchKit", package: "TwitchKit"),
             ],
             path: "Sources/ChatModel",
             swiftSettings: [.swiftLanguageMode(.v6)]

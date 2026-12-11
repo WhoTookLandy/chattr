@@ -1,5 +1,5 @@
 import SwiftUI
-import TwitchKit
+import ChatModel
 
 /// Loads and displays a single Twitch native emote from the CDN, using
 /// Nuke's `LazyImage` for memory + disk caching and prefetching.
@@ -11,7 +11,7 @@ import TwitchKit
 /// once, every subsequent occurrence renders with no fetch and no
 /// placeholder flash.
 struct TwitchEmoteImage: View {
-    let emote: EmoteReference
+    let emote: PlatformEmoteReference
     let displayName: String
     /// Size multiplier from the chat text-size setting, so Twitch emotes
     /// track the surrounding text the way third-party emotes and badges do.
@@ -25,13 +25,13 @@ struct TwitchEmoteImage: View {
     /// efficiency.
     private let source: EmoteImageSource
 
-    init(emote: EmoteReference, displayName: String, scale: CGFloat = 1, allowAnimation: Bool = true) {
+    init(emote: PlatformEmoteReference, displayName: String, scale: CGFloat = 1, allowAnimation: Bool = true) {
         self.emote = emote
         self.displayName = displayName
         self.scale = scale
         self.allowAnimation = allowAnimation
         self.source = EmoteImageSource.twitch(
-            id: emote.id, formats: emote.format ?? [], animate: allowAnimation)
+            id: emote.id, formats: emote.format, animate: allowAnimation)
     }
 
     var body: some View {
