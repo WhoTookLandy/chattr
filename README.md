@@ -81,7 +81,7 @@ Core   DesignSystem            ← leaves: zero internal deps
   ↑
 EmoteSources   Accounts            ← depend on Core (DesignSystem is used only by Features)
   ↑
-ChatModel                          ← depends on EmoteSources
+ChatModel   Playback               ← ChatModel(+EmoteSources); Playback(+Core, Accounts)
   ↑
 Channels                           ← depends on Accounts, EmoteSources, ChatModel
   ↑
@@ -95,10 +95,11 @@ chattr app target                  ← composition root + DI wiring only
 | **Core** | Cross-cutting primitives: `AppError`, logging, `Endpoints`, JSON disk cache, channel/platform descriptors, session-activity signal. Foundation + `os` only. |
 | **DesignSystem** | Shared color and appearance tokens: chat surface, send button and Twitch-username colors, and the light/dark/system `AppearanceMode`. No views. |
 | **EmoteSources** | 7TV / BTTV / FFZ providers and the per-channel `EmoteIndex` actor. |
-| **ChatModel** | Display-ready `ChatLine` / `LineRun` model and the `Normalizer` (EventSub & IRC-tag → `ChatLine`). |
+| **ChatModel** | Platform-neutral `ChatLine` / `LineRun` model, `IRCTagParser`, and the `Normalizer`. Zero `TwitchKit` dependency. |
+| **Playback** | Stream playback engine seam (`StreamEngine`, `NativeStreamEngine`, `WebStreamEngine`), `PlaybackCenter`, `PlaybackAudioSession`, `StreamNowPlaying`, `TwitchHLS`, and the local Apple LL-HLS proxy. |
 | **Accounts** | Multi-account state — `Account` (SwiftData), `AccountStore`, OAuth flow. |
-| **Channels** | Chat-session lifecycle — `ChannelSession` actor (normalizes each message once and owns the per-channel ring of display-ready rows), `ChannelSessionRegistry`, off-main event routing, badge lookup, backfill, optimistic send. |
-| **Features** | Every SwiftUI screen, grouped by feature folder (`Home`, `Chat`, `Channels`, `Emotes`, `Highlights`, `Filters`, `Moderation`, `Activity`, `Clips`, `Landscape`, `Guest`, `Settings`, `Tabs`, `App`, `Shared`). Stream playback lives in `Chat`. |
+| **Channels** | Chat-session lifecycle — `ChannelSession` actor, `LiveEventsCoordinator`, `ChannelSessionRegistry`, `TwitchNormalizerAdapter`, `ChatTransport` seam, off-main event routing, badge lookup, backfill, optimistic send. |
+| **Features** | Every SwiftUI screen, grouped by feature folder (`Home`, `Chat`, `Channels`, `Emotes`, `Highlights`, `Filters`, `Moderation`, `Activity`, `Clips`, `Landscape`, `Guest`, `Settings`, `Tabs`, `App`, `Shared`). |
 
 ### External dependencies
 

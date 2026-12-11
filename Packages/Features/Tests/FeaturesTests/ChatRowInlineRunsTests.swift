@@ -35,8 +35,19 @@ struct ChatRowInlineRunsTests {
         ]))
         #expect(!ChatRow.isTextOnly([.text("hi"), emote("Pog")]))
 
-        let reference = try #require(AnonymousChatReader.twitchEmoteReference(id: "25"))
+        let reference = AnonymousChatReader.twitchEmoteReference(id: "25")
         #expect(!ChatRow.isTextOnly([.twitchEmote(reference: reference, displayName: "Kappa")]))
+    }
+
+    @Test("Text-only rows with badges use the single-Text fast path on UIKit")
+    func singleTextWithBadges() {
+        let plain: [LineRun] = [.text("hello"), .text("world")]
+        #if canImport(UIKit)
+        #expect(ChatRow.canRenderAsSingleText(runs: plain, hasVisibleBadges: true))
+        #else
+        #expect(!ChatRow.canRenderAsSingleText(runs: plain, hasVisibleBadges: true))
+        #endif
+        #expect(!ChatRow.canRenderAsSingleText(runs: [emote("Pog")], hasVisibleBadges: true))
     }
 
     @Test("Runs join with single spaces, each kind in its visual form")
@@ -103,8 +114,8 @@ struct ChatRowInlineRunsTests {
     }
 
     @Test("A zero-width emote stacks on a Twitch emote too")
-    func overlayStacksOnTwitchEmote() throws {
-        let reference = try #require(AnonymousChatReader.twitchEmoteReference(id: "25"))
+    func overlayStacksOnTwitchEmote() {
+        let reference = AnonymousChatReader.twitchEmoteReference(id: "25")
         let runs: [LineRun] = [
             LineRun.twitchEmote(reference: reference, displayName: "Kappa"),
             emote("RainTime", zeroWidth: true),

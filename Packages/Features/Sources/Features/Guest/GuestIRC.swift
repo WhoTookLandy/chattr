@@ -1,8 +1,6 @@
 import Foundation
 import ChatModel
 import EmoteSources
-import TwitchKit
-import os
 
 /// One guest chat message as IRC delivered it. Kept beside its built
 /// `ChatLine` so the line can be rebuilt when the emote table arrives.
@@ -43,15 +41,12 @@ enum GuestIRC {
     }
 
     static func message(from irc: IRCLine) -> GuestChatMessage? {
-        guard var text = irc.trailing else { return nil }
+        guard let rawText = irc.trailing else { return nil }
         let login = irc.source.split(separator: "!").first.map(String.init) ?? irc.source
 
-        // /me messages: \u{1}ACTION text\u{1}
-        var isAction = false
-        if text.hasPrefix("\u{1}ACTION "), text.hasSuffix("\u{1}") {
-            isAction = true
-            text = String(text.dropFirst(8).dropLast())
-        }
+        // /me messages: \u{1}ACTION text\u{1}. Twitch computes `emotes=`
+        // scalar offsets against the inner text after stripping the wrapper.
+        let (text, isAction) = IRCTagParser.stripActionWrapper(rawText)
 
         let displayName = irc.tags["display-name"].flatMap { $0.isEmpty ? nil : $0 } ?? login
         let color = irc.tags["color"].flatMap { $0.isEmpty ? nil : $0 }
@@ -65,57 +60,20 @@ enum GuestIRC {
             text: text,
             isAction: isAction,
             login: login,
-            // A /me body is offset by the ACTION wrapper in the raw text;
-            // positions are only reliable for plain messages.
-            twitchEmotes: isAction ? [] : parseEmoteSpans(irc.tags["emotes"] ?? ""),
+            twitchEmotes: parseEmoteSpans(irc.tags["emotes"] ?? ""),
             timestamp: irc.tags["tmi-sent-ts"].flatMap(Double.init)
                 .map { Date(timeIntervalSince1970: $0 / 1000) } ?? .now
         )
     }
 
     static func parseEmoteSpans(_ tag: String) -> [GuestEmoteSpan] {
-        var spans: [GuestEmoteSpan] = []
-        for entry in tag.split(separator: "/") {
-            let parts = entry.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2 else { continue }
-            let id = String(parts[0])
-            for range in parts[1].split(separator: ",") {
-                let bounds = range.split(separator: "-")
-                guard bounds.count == 2, let start = Int(bounds[0]), let end = Int(bounds[1]), start <= end else { continue }
-                spans.append(GuestEmoteSpan(id: id, start: start, end: end))
-            }
+        IRCTagParser.parseEmoteSpans(tag).map {
+            GuestEmoteSpan(id: $0.id, start: $0.start, end: $0.end)
         }
-        return spans.sorted { $0.start < $1.start }
     }
 
-    /// Reverses IRCv3 tag-value escaping: `\:` → `;`, `\s` → space, `\\` →
-    /// `\`, `\r` / `\n` → CR / LF; any other escaped character stands for
-    /// itself. Same table as the history parser (`BackfillProvider`), so a
-    /// display name with a space reads the same here and in signed-in
-    /// backfill.
     static func unescapeTagValue(_ value: Substring) -> String {
-        guard value.contains("\\") else { return String(value) }
-        var result = ""
-        result.reserveCapacity(value.count)
-        var index = value.startIndex
-        while index < value.endIndex {
-            let character = value[index]
-            index = value.index(after: index)
-            guard character == "\\", index < value.endIndex else {
-                result.append(character)
-                continue
-            }
-            switch value[index] {
-            case ":": result.append(";")
-            case "s": result.append(" ")
-            case "\\": result.append("\\")
-            case "r": result.append("\r")
-            case "n": result.append("\n")
-            default: result.append(value[index])
-            }
-            index = value.index(after: index)
-        }
-        return result
+        IRCTagParser.unescapeTagValue(value)
     }
 
     // MARK: - Lines
@@ -150,11 +108,8 @@ enum GuestIRC {
         for span in spans where span.start >= cursor && span.end < scalars.count {
             runs += words(cursor..<span.start)
             let name = String(String.UnicodeScalarView(scalars[span.start...span.end]))
-            if let reference = twitchEmoteReference(id: span.id) {
-                runs.append(.twitchEmote(reference: reference, displayName: name))
-            } else {
-                runs += words(span.start..<(span.end + 1))
-            }
+            let reference = twitchEmoteReference(id: span.id)
+            runs.append(.twitchEmote(reference: reference, displayName: name))
             cursor = span.end + 1
         }
         runs += words(cursor..<scalars.count)
@@ -163,34 +118,10 @@ enum GuestIRC {
 
     // MARK: - Twitch emote references
 
-    /// References already built, by emote id. A busy chat repeats the same
-    /// few emotes thousands of times; each used to cost a JSON round trip.
-    private static let references = OSAllocatedUnfairLock<[String: EmoteReference]>(initialState: [:])
-
-    /// Enough for any one channel's emotes; past it the cache starts over
-    /// rather than growing for as long as the app runs.
-    private static let referenceCacheLimit = 4_096
-
-    /// `EmoteReference` has no public initializer; it decodes from the
-    /// EventSub JSON shape (snake_case), so build it that way, once per id.
     /// Static format only: IRC doesn't say whether an emote is animated,
     /// and requesting the animated variant of a static emote 404s.
-    static func twitchEmoteReference(id: String) -> EmoteReference? {
-        if let cached = references.withLock({ $0[id] }) {
-            return cached
-        }
-        let json: [String: Any] = ["id": id, "emote_set_id": "", "format": ["static"]]
-        guard let data = try? JSONSerialization.data(withJSONObject: json) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        guard let reference = try? decoder.decode(EmoteReference.self, from: data) else { return nil }
-        references.withLock { cache in
-            if cache.count >= referenceCacheLimit {
-                cache.removeAll(keepingCapacity: true)
-            }
-            cache[id] = reference
-        }
-        return reference
+    static func twitchEmoteReference(id: String) -> PlatformEmoteReference {
+        PlatformEmoteReference(id: id, emoteSetId: "", format: ["static"])
     }
 }
 

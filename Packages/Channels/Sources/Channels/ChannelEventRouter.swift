@@ -1,4 +1,5 @@
 import Foundation
+import Core
 import TwitchKit
 import os
 
@@ -31,14 +32,23 @@ import os
 /// dispatcher actually delivers to.
 final class ChannelEventRouter: Sendable {
 
-    /// One account × channel. Also the key of everything
+    /// One platform × account × channel. Also the key of everything
     /// `ChannelSessionRegistry` holds per session.
     struct RouteKey: Hashable, Sendable, CustomStringConvertible {
+        let platform: ChatPlatform
         let accountUserId: String
         let channelId: String
 
-        /// "accountUserId/channelId", for log lines.
-        var description: String { "\(accountUserId)/\(channelId)" }
+        init(platform: ChatPlatform = .twitch, accountUserId: String, channelId: String) {
+            self.platform = platform
+            self.accountUserId = accountUserId
+            self.channelId = channelId
+        }
+
+        /// "platform/accountUserId/channelId" (omits platform prefix for Twitch to preserve log shape).
+        var description: String {
+            platform == .twitch ? "\(accountUserId)/\(channelId)" : "\(platform.rawValue)/\(accountUserId)/\(channelId)"
+        }
     }
 
     private struct Route: Sendable {

@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import Playback
 import UIKit
 
 /// Owns `UIApplication.isIdleTimerDisabled` for Settings → Video & Device → Keep

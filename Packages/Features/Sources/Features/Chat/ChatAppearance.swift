@@ -28,6 +28,26 @@ public struct ChatAppearance: Equatable, Sendable {
         case loginFirst   // derek (デレク)
     }
 
+    /// How moderator-deleted messages appear in the transcript (#14 / ROADMAP).
+    public enum DeletedMessageStyle: String, CaseIterable, Identifiable, Sendable {
+        /// Keep the original message visible, dimmed and struck through (useful for mods).
+        case strikethrough
+        /// Collapse to a compact dim "<message deleted>" placeholder.
+        case placeholder
+        /// Remove deleted messages from the visible transcript entirely.
+        case hide
+
+        public var id: String { rawValue }
+
+        public var label: String {
+            switch self {
+            case .strikethrough: "Dim & Strikethrough"
+            case .placeholder: "Deleted Placeholder"
+            case .hide: "Hide Completely"
+            }
+        }
+    }
+
     /// Default chat text size in points — matches `.callout` (16pt at the
     /// standard Dynamic Type setting), the pre-settings rendering.
     public static let defaultTextSizePoints: Double = 16
@@ -80,6 +100,8 @@ public struct ChatAppearance: Equatable, Sendable {
     /// so a StreamElements shoutout banner takes a few quiet lines instead of
     /// six loud ones. Distinct from Hide Known Bots, which drops them.
     public var compactBots: Bool = false
+    /// How moderator-deleted messages render in the transcript.
+    public var deletedMessageStyle: DeletedMessageStyle = .strikethrough
 
     public init(
         textSizePoints: Double = ChatAppearance.defaultTextSizePoints,
@@ -88,7 +110,8 @@ public struct ChatAppearance: Equatable, Sendable {
         animatedEmotes: Bool = true,
         edgeToEdge: Bool = false,
         loginNameDisplay: LoginNameDisplay = .displayFirst,
-        compactBots: Bool = false
+        compactBots: Bool = false,
+        deletedMessageStyle: DeletedMessageStyle = .strikethrough
     ) {
         self.textSizePoints = textSizePoints
         // Derive the hot-path values once — see `font` / `imageScale`.
@@ -100,6 +123,7 @@ public struct ChatAppearance: Equatable, Sendable {
         self.edgeToEdge = edgeToEdge
         self.loginNameDisplay = loginNameDisplay
         self.compactBots = compactBots
+        self.deletedMessageStyle = deletedMessageStyle
     }
 
     // MARK: - Storage keys
@@ -119,6 +143,12 @@ public struct ChatAppearance: Equatable, Sendable {
     public static let edgeToEdgeKey = "chattr.chatAppearance.edgeToEdge"
     public static let loginNameDisplayKey = "chattr.chatAppearance.loginNameDisplay"
     public static let compactBotsKey = "chattr.chatAppearance.compactBots"
+    public static let deletedMessageStyleKey = "chattr.chatAppearance.deletedMessageStyle"
+    public static let showPinnedMessagesKey = "chattr.chatAppearance.showPinnedMessages"
+
+    public static func currentDeletedMessageStyle(defaults: UserDefaults = .standard) -> DeletedMessageStyle {
+        defaults.string(forKey: deletedMessageStyleKey).flatMap(DeletedMessageStyle.init(rawValue:)) ?? .strikethrough
+    }
 
     // MARK: - Chat history
 

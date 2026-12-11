@@ -1,4 +1,5 @@
 import SwiftUI
+import Playback
 
 /// The channel-pill *label*: the visible tab's name, a chevron, an
 /// unseen-mention dot, and (with 2+ tabs) miniature page dots.

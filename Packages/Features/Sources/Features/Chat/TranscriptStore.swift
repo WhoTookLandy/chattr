@@ -207,6 +207,7 @@ final class TranscriptStore {
         case .row(let line):
             // Bubbles and the "New" divider, built once by the session with
             // stable ids — a replay yields the same identity.
+            if policy.hides(row: line) { return }
             buffer.append(line)
 
         case .messageDeleted(let targetMessageId):
@@ -234,6 +235,10 @@ final class TranscriptStore {
             // Never part of a ring snapshot; handled by the model.
             break
         }
+    }
+
+    func setHidesDeleted(_ hidden: Bool) {
+        buffer.setHidesDeleted(hidden)
     }
 
     /// Rebuilds the rows from scratch by replaying `updates` through `ingest`,

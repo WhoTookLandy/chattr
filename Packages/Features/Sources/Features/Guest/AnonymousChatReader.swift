@@ -105,7 +105,7 @@ final class AnonymousChatReader {
         GuestIRC.runs(text: text, spans: spans, emotes: emotes)
     }
 
-    nonisolated static func twitchEmoteReference(id: String) -> EmoteReference? {
+    nonisolated static func twitchEmoteReference(id: String) -> PlatformEmoteReference {
         GuestIRC.twitchEmoteReference(id: id)
     }
 }

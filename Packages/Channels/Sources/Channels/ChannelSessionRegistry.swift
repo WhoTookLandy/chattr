@@ -80,6 +80,10 @@ public final class ChannelSessionRegistry {
         var loadEmoteIndex: @Sendable (EmoteIndex, String, String) async -> Void = { index, channelId, channelLoginName in
             await index.load(broadcasterId: channelId, broadcasterLogin: channelLoginName)
         }
+        /// Called when an account has no open, starting, or stopping sessions
+        /// left, handing over the client its event dispatcher was consuming so
+        /// the store can evict and disconnect its EventSub socket.
+        var onAccountIdle: @MainActor (_ accountUserId: String, _ client: TwitchClient) async -> Void = { _, _ in }
     }
 
     let dependencies: Dependencies
@@ -306,7 +310,10 @@ public final class ChannelSessionRegistry {
             },
             sessionActivity: accountStore.sessionActivity,
             startSession: { try await $0.start() },
-            stopSession: { await $0.stop() }
+            stopSession: { await $0.stop() },
+            onAccountIdle: { [weak accountStore] userId, client in
+                await accountStore?.retireIdleClient(forUserId: userId, matching: client)
+            }
         ))
     }
 
@@ -742,20 +749,28 @@ public final class ChannelSessionRegistry {
     }
 
     /// Drops what the registry caches per account once nothing of the
-    /// account is open, starting or still stopping, so an account that was
-    /// switched away from (or removed) doesn't keep it for the rest of the
-    /// run. The next channel-open rebuilds it.
-    ///
-    /// The account's dispatcher, connection pump and `ConnectionStatusStore`
-    /// are NOT dropped here: they must live as long as their client (see
-    /// `ensureEventDispatch`) and go when its streams end
-    /// (`eventStreamDidFinish`).
+    /// account is open, starting or still stopping, and retires the idle
+    /// client so inactive accounts don't keep an EventSub socket alive for the
+    /// rest of the run. The next channel-open builds a fresh client and
+    /// restarts event dispatch cleanly.
     private func pruneAccountStateIfIdle(_ accountUserId: String) {
-        guard !sessions.keys.contains(where: { $0.accountUserId == accountUserId }),
-              !inFlight.keys.contains(where: { $0.accountUserId == accountUserId }),
-              !stopping.keys.contains(where: { $0.accountUserId == accountUserId })
-        else { return }
+        guard isAccountIdle(accountUserId) else { return }
         moderatedChannelsTasks[accountUserId] = nil
+        guard let idleClient = dispatchClients[accountUserId]?.client else { return }
+        let onAccountIdle = dependencies.onAccountIdle
+        Task { @MainActor [weak self, weak idleClient] in
+            guard let self, let idleClient,
+                  self.isAccountIdle(accountUserId),
+                  self.dispatchClients[accountUserId]?.client === idleClient
+            else { return }
+            await onAccountIdle(accountUserId, idleClient)
+        }
+    }
+
+    private func isAccountIdle(_ accountUserId: String) -> Bool {
+        !sessions.keys.contains(where: { $0.accountUserId == accountUserId })
+            && !inFlight.keys.contains(where: { $0.accountUserId == accountUserId })
+            && !stopping.keys.contains(where: { $0.accountUserId == accountUserId })
     }
 
     func nextToken() -> UInt64 {

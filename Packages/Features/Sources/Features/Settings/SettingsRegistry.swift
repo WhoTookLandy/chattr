@@ -55,6 +55,7 @@ enum SettingsRegistry {
         SettingsEntry("timestamps", "Timestamps", keywords: ["time", "clock", "sent"], in: .appearance),
         SettingsEntry("badges", "Badges", keywords: ["moderator", "subscriber", "vip", "icons"], in: .appearance),
         SettingsEntry("showUsername", "Show Username", keywords: ["localized names", "display name", "login", "japanese", "korean", "chinese"], in: .appearance),
+        SettingsEntry("pinnedMessages", "Pinned Messages", keywords: ["pin", "pinned", "banner", "top"], in: .appearance),
         SettingsEntry("edgeToEdge", "Edge-to-Edge Chat", keywords: ["full screen", "fullscreen", "header", "layout"], in: .appearance),
 
         // Chat — ChatSettingsScreen and the feature screens it links to
@@ -63,12 +64,18 @@ enum SettingsRegistry {
         SettingsEntry("filters", "Filters", keywords: ["hide", "mute", "noise"], in: .chat, to: .filters),
         SettingsEntry("hideCommands", "Hide Commands", keywords: ["!", "commands", "!drops", "!so"], in: .chat, to: .filters),
         SettingsEntry("hideBots", "Hide Known Bots", keywords: ["bots", "nightbot", "fossabot", "streamelements"], in: .chat, to: .filters),
+        SettingsEntry("customBots", "Custom Bot List", keywords: ["bots", "custom", "block", "hide", "channel"], in: .chat, to: .filters),
         SettingsEntry("compactBots", "Compact Bot Messages", keywords: ["bots", "smaller", "dim", "banner"], in: .chat, to: .filters),
+        SettingsEntry("deletedMessages", "Deleted Messages", keywords: ["delete", "deleted", "strikethrough", "placeholder", "hide", "mod"], in: .chat, to: .filters),
+        SettingsEntry("noticeSubs", "Subscriptions", keywords: ["sub", "resub", "gift", "notice", "bubble"], in: .chat, to: .filters),
+        SettingsEntry("noticeRaids", "Raids", keywords: ["raid", "notice", "bubble"], in: .chat, to: .filters),
+        SettingsEntry("noticeAnnouncements", "Announcements", keywords: ["announcement", "notice", "bubble", "mod"], in: .chat, to: .filters),
         SettingsEntry("livePolls", "Polls", keywords: ["poll", "vote", "voting", "live event", "banner"], in: .chat, to: .filters),
         SettingsEntry("livePredictions", "Predictions", keywords: ["prediction", "bet", "channel points", "live event", "banner"], in: .chat, to: .filters),
         SettingsEntry("liveHypeTrain", "Hype Train", keywords: ["hype train", "hype", "train", "live event", "banner"], in: .chat, to: .filters),
         SettingsEntry("emotes", "Emotes", keywords: ["emoji", "emoticons"], in: .chat, to: .emotes),
         SettingsEntry("emoteSources", "Third-Party Emotes", keywords: ["7tv", "bttv", "betterttv", "ffz", "frankerfacez", "sources"], in: .chat, to: .emotes),
+        SettingsEntry("thirdPartyBadges", "Third-Party Badges", keywords: ["7tv", "bttv", "betterttv", "ffz", "frankerfacez", "supporter", "badges"], in: .chat, to: .emotes),
         SettingsEntry("animatedEmotes", "Animated Emotes", keywords: ["gif", "animation", "battery", "motion"], in: .chat, to: .emotes),
         SettingsEntry("chatHistory", "Chat History", keywords: ["scrollback", "messages", "memory", "buffer"], in: .chat),
         SettingsEntry("resumeLastChat", "Resume Last Chat", keywords: ["launch", "restore", "reopen", "startup"], in: .chat),
@@ -100,6 +107,7 @@ enum SettingsRegistry {
         // About — AboutSettingsScreen
         SettingsEntry("whatsNew", "What's New", keywords: ["release notes", "changelog", "update"], in: .about, to: .whatsNew),
         SettingsEntry("version", "Version", keywords: ["build", "about"], in: .about),
+        SettingsEntry("licenses", "Third-Party Licenses", keywords: ["license", "mit", "nuke", "twitchkit", "open source"], in: .about),
     ]
 
     // MARK: - Search

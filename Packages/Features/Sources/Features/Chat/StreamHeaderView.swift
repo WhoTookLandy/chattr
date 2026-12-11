@@ -1,4 +1,5 @@
 import SwiftUI
+import Playback
 import TwitchKit
 import Core
 import DesignSystem
@@ -38,7 +39,7 @@ struct StreamHeaderView: View {
 
     /// Shared across every chat page — "I like watching while I chat" is a
     /// user preference, not a per-channel one.
-    static let expandedKey = "chattr.chat.streamHeaderExpanded"
+    static let expandedKey = PlayerSettings.streamExpandedKey
 
     @Environment(\.followsStore) private var followsStore
     @Environment(\.channelStatus) private var channelStatus

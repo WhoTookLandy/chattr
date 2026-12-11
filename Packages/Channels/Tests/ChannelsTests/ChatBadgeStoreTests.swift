@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-import TwitchKit
+import ChatModel
 @testable import Channels
 
 /// `ChatBadgeStore.entries(for:)` — the per-row badge resolution behind every
@@ -12,12 +12,8 @@ import TwitchKit
 @MainActor
 struct ChatBadgeStoreTests {
 
-    /// `ChatBadge` has no public memberwise init — decode the wire shape.
-    private func badges(_ pairs: [(setId: String, id: String)]) throws -> [ChatBadge] {
-        let items = pairs.map { #"{"set_id":"\#($0.setId)","id":"\#($0.id)","info":""}"# }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode([ChatBadge].self, from: Data("[\(items.joined(separator: ","))]".utf8))
+    private func badges(_ pairs: [(setId: String, id: String)]) -> [ChatBadgeReference] {
+        pairs.map { ChatBadgeReference(setId: $0.setId, id: $0.id) }
     }
 
     private func entry(_ name: String) -> ChatBadgeEntry {
@@ -34,23 +30,23 @@ struct ChatBadgeStoreTests {
     }
 
     @Test("Resolves in message order and drops unknown badges")
-    func resolvesInOrder() throws {
+    func resolvesInOrder() {
         let store = seededStore()
-        let resolved = store.entries(for: try badges([
+        let resolved = store.entries(for: badges([
             ("subscriber", "12"), ("unknown", "1"), ("moderator", "1"),
         ]))
         #expect(resolved.map(\.title) == ["sub12", "mod"])
     }
 
     @Test("Repeat lookups hit the memo and return the same entries")
-    func repeatLookupsAgree() throws {
+    func repeatLookupsAgree() {
         let store = seededStore()
-        let set = try badges([("moderator", "1"), ("subscriber", "12")])
+        let set = badges([("moderator", "1"), ("subscriber", "12")])
         let first = store.entries(for: set)
         let second = store.entries(for: set)
         #expect(first == second)
         // Same pairs, different order, is a different set.
-        let reversed = store.entries(for: try badges([("subscriber", "12"), ("moderator", "1")]))
+        let reversed = store.entries(for: badges([("subscriber", "12"), ("moderator", "1")]))
         #expect(reversed.map(\.title) == ["sub12", "mod"])
     }
 
@@ -60,9 +56,9 @@ struct ChatBadgeStoreTests {
     }
 
     @Test("Republishing the table invalidates memoized resolutions")
-    func publishInvalidates() throws {
+    func publishInvalidates() {
         let store = seededStore()
-        let set = try badges([("moderator", "1")])
+        let set = badges([("moderator", "1")])
         #expect(store.entries(for: set).map(\.title) == ["mod"])
         store.publish(entries: [ChatBadgeKey(setId: "moderator", id: "1"): entry("mod-v2")])
         #expect(store.entries(for: set).map(\.title) == ["mod-v2"])

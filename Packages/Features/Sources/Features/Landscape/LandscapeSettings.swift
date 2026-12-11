@@ -1,4 +1,5 @@
 import SwiftUI
+import Playback
 
 /// Preferences for watching a stream with chat in landscape. Stored with
 /// `@AppStorage` under these keys, like `PlayerSettings`.

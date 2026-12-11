@@ -62,6 +62,9 @@ struct ChatBuffer {
     /// in `storage` (so dedup/echo logic still sees them) but are excluded
     /// from `lines`.
     private var blocked: Set<String> = []
+    /// When true, `.deletedPlaceholder` rows stay in `storage` for dedup but
+    /// are excluded from the visible projection (`lines`).
+    private var hidesDeleted: Bool = false
 
     /// Undrained changes since the last `takeChanges()`. Each mutation appends
     /// the visible-list effect it produced.
@@ -146,11 +149,26 @@ struct ChatBuffer {
 
     // MARK: - Mutation
 
+    /// Updates whether `.deletedPlaceholder` rows are excluded from `lines`.
+    /// Rebuilds the visible projection only when the flag changes.
+    mutating func setHidesDeleted(_ hidden: Bool) {
+        guard hidden != hidesDeleted else { return }
+        hidesDeleted = hidden
+        rebuildVisible()
+        pendingChanges.append(.reset(lines))
+    }
+
+    private func isVisible(_ line: ChatLine) -> Bool {
+        if blocked.contains(line.authorUserId) { return false }
+        if hidesDeleted, case .deletedPlaceholder = line.kind { return false }
+        return true
+    }
+
     /// Appends a line and trims to the cap. Hot path: O(1) amortized.
     mutating func append(_ line: ChatLine) {
         storage.append(line)
         indexByID[line.id] = storage.count - 1
-        if !blocked.contains(line.authorUserId) {
+        if isVisible(line) {
             _lines.append(line)
             pendingChanges.append(.appended(line))
         }
@@ -177,10 +195,10 @@ struct ChatBuffer {
     mutating func remove(id: String) -> Bool {
         guard let idx = index(of: id) else { return false }
         let removed = storage[idx]
-        let isVisible = !blocked.contains(removed.authorUserId)
+        let wasVisible = isVisible(removed)
         // Locate the visible copy BEFORE the storage shift: the aligned fast
         // path in `visibleIndex` reads `idx` against the current layout.
-        let vi = isVisible ? visibleIndex(of: id, storageIndex: idx) : nil
+        let vi = wasVisible ? visibleIndex(of: id, storageIndex: idx) : nil
         storage.remove(at: idx)
         // Only the lines after `idx` shifted down one, so re-point just those
         // instead of rebuilding the whole table with `mapValues`. Removes hit
@@ -192,7 +210,7 @@ struct ChatBuffer {
                 indexByID[storage[i].id] = i
             }
         }
-        if isVisible {
+        if wasVisible {
             if let vi { _lines.remove(at: vi) }
             pendingChanges.append(.removed(id: id))
         }
@@ -226,6 +244,11 @@ struct ChatBuffer {
         for i in head..<storage.count {
             storage[i] = transform(storage[i])
         }
+        if hidesDeleted {
+            rebuildVisible()
+            pendingChanges.append(.reset(lines))
+            return
+        }
         for i in linesHead..<_lines.count {
             let new = transform(_lines[i])
             _lines[i] = new
@@ -240,6 +263,11 @@ struct ChatBuffer {
         guard head < storage.count else { return }
         for i in head..<storage.count where storage[i].authorUserId == authorUserId {
             storage[i] = transform(storage[i])
+        }
+        if hidesDeleted {
+            rebuildVisible()
+            pendingChanges.append(.reset(lines))
+            return
         }
         for i in linesHead..<_lines.count where _lines[i].authorUserId == authorUserId {
             let new = transform(_lines[i])
@@ -367,8 +395,8 @@ struct ChatBuffer {
     /// projection (`_lines`) still holds the OLD line (keyed by `id`) when
     /// this runs.
     private mutating func applyVisibilityTransition(id: String, storageIndex: Int, old: ChatLine, new: ChatLine) {
-        let wasVisible = !blocked.contains(old.authorUserId)
-        let nowVisible = !blocked.contains(new.authorUserId)
+        let wasVisible = isVisible(old)
+        let nowVisible = isVisible(new)
         switch (wasVisible, nowVisible) {
         case (true, true):
             if let vi = visibleIndex(of: id, storageIndex: storageIndex) {
@@ -398,7 +426,7 @@ struct ChatBuffer {
             // The oldest logical line, if not filtered, is exactly the visible
             // window's front (`_lines[linesHead]`). Drop it by bumping the head
             // — O(1) — instead of an O(visible) `removeFirst` memmove.
-            if !blocked.contains(dropped.authorUserId), linesHead < _lines.count {
+            if isVisible(dropped), linesHead < _lines.count {
                 linesHead += 1
                 pendingChanges.append(.removed(id: dropped.id))
                 retainTrimmed(dropped)
@@ -422,10 +450,10 @@ struct ChatBuffer {
 
     private mutating func rebuildVisible() {
         let window = storage[head...]
-        if blocked.isEmpty {
+        if blocked.isEmpty && !hidesDeleted {
             lines = Array(window)
         } else {
-            lines = window.filter { !blocked.contains($0.authorUserId) }
+            lines = window.filter { isVisible($0) }
         }
     }
 }

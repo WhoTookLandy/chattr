@@ -54,14 +54,6 @@ struct ChatSettingsSheet: View {
     @State private var pendingPatchTask: Task<Void, Never>?
     @State private var inFlightPatches = 0
 
-    // Viewer-preference quick toggles — same UserDefaults keys as
-    // AppearanceSettingsScreen, so flipping one here updates open chats and
-    // the appearance screen alike.
-    @AppStorage(ChatAppearance.showTimestampsKey) private var showTimestamps: Bool = false
-    @AppStorage(ChatAppearance.animatedEmotesKey) private var animatedEmotes: Bool = true
-    @AppStorage(ChatAppearance.edgeToEdgeKey) private var edgeToEdge: Bool = false
-    @AppStorage(ChatAppearance.loginNameDisplayKey) private var loginNameDisplay: ChatAppearance.LoginNameDisplay = .displayFirst
-
     /// Twitch's standard slow-mode wait times. The current channel value
     /// is spliced in when it's nonstandard (set from another client) so
     /// the Picker always has a valid selection.
@@ -213,38 +205,29 @@ struct ChatSettingsSheet: View {
         }
     }
 
-    // MARK: - My Preferences (everyone)
+    // MARK: - Appearance & Filters links (ROADMAP cleanup: single write path)
 
     private var preferencesSection: some View {
         Section {
-            Toggle(isOn: $showTimestamps) {
-                Label("Timestamps", systemImage: "clock")
-            }
-            Toggle(isOn: $animatedEmotes) {
-                Label("Animated Emotes", systemImage: "sparkles")
-            }
-            Toggle(isOn: Binding(
-                get: { loginNameDisplay != .off },
-                set: { loginNameDisplay = $0 ? .displayFirst : .off }
-            )) {
-                SettingLabel("Show Username", systemImage: "at", subtitle: "Beside localized display names")
-            }
-            Toggle(isOn: $edgeToEdge) {
-                SettingLabel(
-                    "Edge-to-Edge Chat",
-                    systemImage: "arrow.up.left.and.arrow.down.right",
-                    subtitle: "Chat scrolls behind the floating header"
-                )
-            }
             NavigationLink {
                 AppearanceSettingsScreen(currentUserLogin: currentUserLogin)
             } label: {
-                SettingLabel("All Appearance Settings", systemImage: "textformat.size", subtitle: "Text size, badges, theme")
+                SettingLabel("Appearance", systemImage: "textformat.size", subtitle: "Text size, timestamps, badges, theme")
+            }
+            NavigationLink {
+                ChatFiltersScreen()
+            } label: {
+                SettingLabel("Filters", systemImage: "line.3.horizontal.decrease.circle", subtitle: "Bots, commands, deleted messages, notices")
+            }
+            NavigationLink {
+                EmoteSettingsScreen()
+            } label: {
+                SettingLabel("Emotes & Badges", systemImage: "face.smiling", subtitle: "7TV, BetterTTV, FrankerFaceZ")
             }
         } header: {
-            Text("My Preferences")
+            Text("Chat Preferences")
         } footer: {
-            Text("Preferences apply on this device, in every channel. Find everything else in Settings, behind your avatar on Home.")
+            Text("Device-wide chat preferences live in Settings and apply across every channel.")
         }
     }
 

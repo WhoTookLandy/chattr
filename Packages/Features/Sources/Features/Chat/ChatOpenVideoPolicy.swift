@@ -1,5 +1,6 @@
 #if os(iOS)
 import Foundation
+import Playback
 
 /// Settings → Video & Device → When a Chat Opens. Runs just before a chat comes on
 /// screen (`ChatTabsModel.onWillPresent`), so the header mounts already in

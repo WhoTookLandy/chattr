@@ -35,7 +35,7 @@ extension ChannelSession {
 
         // Background work that would go on subscribing with the old client.
         retryTopics([])
-        liveEvents.cancelStartup()
+        await liveEventsCoordinator.rebind(to: newClient)
 
         let oldTopics = topics
         let oldIds = activeSubscriptionIds
@@ -86,7 +86,7 @@ extension ChannelSession {
             await enableModerationEvents()
         }
         if channelId == accountUserId, !isStopped {
-            beginLiveEvents()
+            await beginLiveEvents()
         }
         await resyncAfterReconnect(droppedAt: gapFloor)
         return oldClient

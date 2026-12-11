@@ -291,6 +291,7 @@ public final class ChatTranscriptModel {
             filters: dependencies.chatFilters(),
             highlightKeywords: highlightKeywords
         )
+        store.setHidesDeleted(policy.filters.deletedMessageStyle == .hide)
         moderation.onRevoked = onModerationRevoked
 
         guard let subscribed = await attachment.subscribe(to: sessions, epoch: epoch) else {

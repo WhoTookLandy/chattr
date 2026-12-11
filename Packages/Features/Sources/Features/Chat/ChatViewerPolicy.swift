@@ -20,6 +20,11 @@ struct ChatViewerPolicy {
     struct Filters: Equatable, Sendable {
         var hideCommands = false
         var hideBots = false
+        var customBotLogins: Set<String> = []
+        var showSubNotices = true
+        var showRaidNotices = true
+        var showAnnouncementNotices = true
+        var deletedMessageStyle: ChatAppearance.DeletedMessageStyle = .strikethrough
     }
 
     /// The viewer's own messages are never filtered — hiding your own
@@ -47,7 +52,19 @@ struct ChatViewerPolicy {
             authorLogin: message.chatterUserLogin,
             text: message.message.text,
             hideCommands: filters.hideCommands,
-            hideBots: filters.hideBots
+            hideBots: filters.hideBots,
+            customBotLogins: filters.customBotLogins
+        )
+    }
+
+    /// Whether a non-message notice/bubble row should be dropped per the
+    /// user's notice filters (#15).
+    func hides(row line: ChatLine) -> Bool {
+        ChatFilterSettings.shouldHideNotice(
+            line.kind,
+            showSubs: filters.showSubNotices,
+            showRaids: filters.showRaidNotices,
+            showAnnouncements: filters.showAnnouncementNotices
         )
     }
 

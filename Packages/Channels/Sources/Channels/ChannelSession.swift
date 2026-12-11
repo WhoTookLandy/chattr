@@ -192,12 +192,10 @@ public actor ChannelSession {
     /// re-promotion after an unmod/revocation can re-subscribe.
     private var moderationEventsEnabled = false
 
-    /// Live events (polls / predictions / Hype Train): their reduced state,
-    /// the banner consumers' mailboxes, the foreground gate and the Helix
-    /// reconcile's bookkeeping. They never touch the ring. See
-    /// `LiveEventsHub`; the session drives it from
-    /// `ChannelSession+LiveEvents.swift`.
-    var liveEvents: LiveEventsHub
+    /// Dedicated live-events actor (polls / predictions / Hype Train). Never
+    /// touches the chat ring buffer; owns its own `LiveEventsHub`, periodic
+    /// verification, and Helix reconciliation tasks.
+    let liveEventsCoordinator: LiveEventsCoordinator
 
     /// Set first thing in `stop()`. A topic subscribe that lands after it
     /// deletes its own subscription instead of recording it.
@@ -220,9 +218,14 @@ public actor ChannelSession {
         joinBackfillTimeout: Duration = .seconds(3),
         appForeground: AppForegroundSignal = AppForegroundSignal()
     ) {
-        self.liveEvents = LiveEventsHub(
+        let authRetry = HelixAuthRetry(refreshTokenHandler: refreshTokenHandler)
+        self.liveEventsCoordinator = LiveEventsCoordinator(
+            client: client,
+            channelId: channelId,
+            channelLoginName: channelLoginName,
             isOwnChannel: channelId == accountUserId,
-            appForeground: appForeground
+            appForeground: appForeground,
+            authRetry: authRetry
         )
         self.client = client
         self.channelId = channelId
@@ -230,7 +233,6 @@ public actor ChannelSession {
         self.accountUserId = accountUserId
         self.normalizer = ChannelUpdateNormalizer(accountLogin: accountLogin, emoteIndex: emoteIndex)
         self.hub = ChannelUpdateHub(capacity: max(1, ringCapacity), channelLoginName: channelLoginName)
-        let authRetry = HelixAuthRetry(refreshTokenHandler: refreshTokenHandler)
         self.authRetry = authRetry
         self.topics = EventSubTopics(
             client: client,
@@ -328,8 +330,8 @@ public actor ChannelSession {
         // off the critical path like the restrictions fetch above.
         if channelId == accountUserId {
             // The seed's reconcile arms the periodic Helix check only if it
-            // finds something unfinished (`updateLiveEventsVerification`).
-            beginLiveEvents()
+            // finds something unfinished (`updateVerification`).
+            await beginLiveEvents()
         }
 
         // NOTE: We deliberately do NOT iterate `client.eventSub.events` here.
@@ -519,10 +521,9 @@ public actor ChannelSession {
         logger.info("Stopping session for #\(self.channelLoginName, privacy: .public)")
         isStopped = true
 
-        // Same actor turn as the flag above: the live-event startup, the
-        // reconcile pass in flight and the periodic check are cancelled,
-        // and the banner consumers' streams end.
-        liveEvents.stop()
+        // Cancel the live-event startup, reconcile pass, periodic check, and
+        // finish all banner consumers' streams on the dedicated actor.
+        await liveEventsCoordinator.stop()
 
         topicRetryTask?.cancel()
         topicRetryTask = nil
@@ -560,12 +561,12 @@ public actor ChannelSession {
     /// event types we don't render), normalized ONCE into a display-ready
     /// `ChannelUpdate`, and emitted: ring append + post to every subscriber
     /// mailbox. Synchronous, and it never waits on a subscriber.
-    func handle(event: EventSubEvent) {
+    func handle(event: EventSubEvent) async {
         // Live events (polls / predictions / Hype Train) never touch the
-        // ring: reduced here and posted to their own latest-value mailboxes,
-        // so their every-few-seconds ticks never wake a transcript.
+        // ring: forwarded directly to `LiveEventsCoordinator`, so their
+        // every-few-seconds ticks never wake a transcript.
         if let liveUpdate = LiveEventUpdate(event: event, channelId: channelId) {
-            applyLiveEvent(liveUpdate)
+            await applyLiveEvent(liveUpdate)
             return
         }
         guard let channelEvent = Self.translate(

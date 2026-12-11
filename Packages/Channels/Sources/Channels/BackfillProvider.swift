@@ -1,4 +1,5 @@
 import Foundation
+import ChatModel
 import TwitchKit
 import Core
 import os
@@ -205,14 +206,9 @@ internal enum IRCMessageParser {
         let afterSourceStr = String(afterSource)
         guard let separatorRange = afterSourceStr.range(of: " :") else { return nil }
         let head = afterSourceStr[..<separatorRange.lowerBound]
-        var messageText = String(afterSourceStr[separatorRange.upperBound...])
-        // Strip CTCP `/me` ACTION framing (`\u{01}ACTION <text>\u{01}`). Twitch
-        // computes `emotes=` offsets against the inner `<text>`, so stripping
-        // the wrapper both prevents raw control bytes from rendering and aligns
-        // emote positions.
-        if messageText.hasPrefix("\u{01}ACTION "), messageText.hasSuffix("\u{01}") {
-            messageText = String(messageText.dropFirst(8).dropLast())
-        }
+        let (messageText, _) = IRCTagParser.stripActionWrapper(
+            String(afterSourceStr[separatorRange.upperBound...])
+        )
 
         // head is "PRIVMSG #channel"
         let headParts = head.split(separator: " ", maxSplits: 1)
@@ -288,7 +284,7 @@ internal enum IRCMessageParser {
     /// emote.
     private static func makeFragments(messageText: String, emotesTag: String?) -> [[String: Any]] {
         let scalars = Array(messageText.unicodeScalars)
-        let occurrences = parseEmotesTag(emotesTag, scalarCount: scalars.count)
+        let occurrences = IRCTagParser.parseEmoteSpans(emotesTag, scalarCount: scalars.count)
         guard !occurrences.isEmpty else {
             return [["type": "text", "text": messageText]]
         }
@@ -323,81 +319,15 @@ internal enum IRCMessageParser {
         return fragments
     }
 
-    /// Parse the `emotes=` tag into occurrences sorted by message position.
-    /// Offsets are Unicode code points; `end` is inclusive. Entries with
-    /// malformed or out-of-bounds ranges are dropped (rustlog occasionally
-    /// relays lines whose ranges don't fit the text), as are overlaps,
-    /// so the caller can always emit contiguous fragments.
-    private static func parseEmotesTag(
-        _ tag: String?,
-        scalarCount: Int
-    ) -> [(start: Int, end: Int, id: String)] {
-        guard let tag, !tag.isEmpty else { return [] }
-
-        var occurrences: [(start: Int, end: Int, id: String)] = []
-        for entry in tag.split(separator: "/") {
-            let parts = entry.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2, !parts[0].isEmpty else { continue }
-            let emoteId = String(parts[0])
-            for range in parts[1].split(separator: ",") {
-                let bounds = range.split(separator: "-")
-                guard bounds.count == 2,
-                      let start = Int(bounds[0]),
-                      let end = Int(bounds[1]),
-                      start >= 0, start <= end, end < scalarCount
-                else { continue }
-                occurrences.append((start: start, end: end, id: emoteId))
-            }
-        }
-
-        // Ranges arrive grouped by emote id, not by position.
-        occurrences.sort { $0.start < $1.start }
-        var nonOverlapping: [(start: Int, end: Int, id: String)] = []
-        for occurrence in occurrences {
-            if let last = nonOverlapping.last, occurrence.start <= last.end { continue }
-            nonOverlapping.append(occurrence)
-        }
-        return nonOverlapping
-    }
-
     /// Parse `@key1=value1;key2=value2;...` into `[String: String]`.
-    /// IRC tag values use `\:` for `;`, `\s` for ` `, `\\` for `\`, `\r`
-    /// for `\r`, `\n` for `\n` — we unescape these so the decoded
-    /// strings match what was originally sent.
     private static func parseTags(_ tagsString: String) -> [String: String] {
         var tags: [String: String] = [:]
         for pair in tagsString.split(separator: ";") {
             let kv = pair.split(separator: "=", maxSplits: 1)
             guard kv.count == 2 else { continue }
-            tags[String(kv[0])] = unescape(String(kv[1]))
+            tags[String(kv[0])] = IRCTagParser.unescapeTagValue(kv[1])
         }
         return tags
-    }
-
-    /// Reverse the IRC tag escaping. Per IRCv3 spec.
-    private static func unescape(_ s: String) -> String {
-        var result = ""
-        result.reserveCapacity(s.count)
-        var i = s.startIndex
-        while i < s.endIndex {
-            let ch = s[i]
-            if ch == "\\", s.index(after: i) < s.endIndex {
-                let next = s[s.index(after: i)]
-                switch next {
-                case ":":  result.append(";")
-                case "s":  result.append(" ")
-                case "\\": result.append("\\")
-                case "r":  result.append("\r")
-                case "n":  result.append("\n")
-                default:   result.append(next)
-                }
-                i = s.index(i, offsetBy: 2)
-            } else {
-                result.append(ch)
-                i = s.index(after: i)
-            }
-        }
-        return result
     }
 
     /// Parse `badges=subscriber/12,moderator/1,...` into our internal

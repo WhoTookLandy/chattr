@@ -135,6 +135,22 @@ enum OAuthRefreshTokenCache {
         }.value
     }
 
+    /// Off-main async variant of `save` so real Keychain XPC calls don't stall
+    /// `@MainActor`. In-memory test fakes execute inline.
+    static func saveAsync(
+        refreshToken: String?,
+        for userId: String,
+        in keychain: any RefreshTokenKeychain = OAuthRefreshTokenCache.keychain
+    ) async {
+        guard keychain is SystemRefreshTokenKeychain else {
+            save(refreshToken: refreshToken, for: userId, in: keychain)
+            return
+        }
+        await Task.detached(priority: .userInitiated) {
+            save(refreshToken: refreshToken, for: userId, in: keychain)
+        }.value
+    }
+
     /// Drop the cached refresh token (used when removing an account).
     static func delete(
         for userId: String,
@@ -142,6 +158,37 @@ enum OAuthRefreshTokenCache {
     ) {
         keychain.delete(key: key(for: userId))
         logger.info("Cleared cached refresh_token for \(userId, privacy: .public)")
+    }
+
+    /// Off-main async variant of `delete` so real Keychain XPC calls don't
+    /// stall `@MainActor`. In-memory test fakes execute inline.
+    static func deleteAsync(
+        for userId: String,
+        in keychain: any RefreshTokenKeychain = OAuthRefreshTokenCache.keychain
+    ) async {
+        guard keychain is SystemRefreshTokenKeychain else {
+            delete(for: userId, in: keychain)
+            return
+        }
+        await Task.detached(priority: .userInitiated) {
+            delete(for: userId, in: keychain)
+        }.value
+    }
+
+    /// Off-main batch deletion for raw Keychain account keys (used by the
+    /// orphaned-credential sweep). In-memory test fakes execute inline.
+    static func deleteKeysAsync(
+        _ keys: [String],
+        in keychain: any RefreshTokenKeychain = OAuthRefreshTokenCache.keychain
+    ) async {
+        guard !keys.isEmpty else { return }
+        guard keychain is SystemRefreshTokenKeychain else {
+            for key in keys { keychain.delete(key: key) }
+            return
+        }
+        await Task.detached(priority: .utility) {
+            for key in keys { keychain.delete(key: key) }
+        }.value
     }
 }
 

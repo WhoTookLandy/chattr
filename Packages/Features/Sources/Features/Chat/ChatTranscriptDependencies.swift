@@ -21,7 +21,12 @@ struct ChatTranscriptDependencies {
             chatFilters: {
                 ChatViewerPolicy.Filters(
                     hideCommands: ChatFilterSettings.hideCommands(),
-                    hideBots: ChatFilterSettings.hideBots()
+                    hideBots: ChatFilterSettings.hideBots(),
+                    customBotLogins: Set(ChatFilterSettings.customBotLogins()),
+                    showSubNotices: ChatFilterSettings.showSubNotices(),
+                    showRaidNotices: ChatFilterSettings.showRaidNotices(),
+                    showAnnouncementNotices: ChatFilterSettings.showAnnouncementNotices(),
+                    deletedMessageStyle: ChatAppearance.currentDeletedMessageStyle()
                 )
             },
             clearDraft: { DraftStorage.clear(forChannel: $0) },

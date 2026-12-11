@@ -17,6 +17,10 @@ public enum EmoteSourceSettings {
     private static let bttvKey = "chattr.emotes.bttvEnabled"
     private static let ffzKey = "chattr.emotes.ffzEnabled"
 
+    private static let sevenTVBadgesKey = "chattr.badges.sevenTVEnabled"
+    private static let bttvBadgesKey = "chattr.badges.bttvEnabled"
+    private static let ffzBadgesKey = "chattr.badges.ffzEnabled"
+
     /// All sources default to ON — third-party emotes are the expected
     /// experience in Twitch chat; the toggles exist for users who want
     /// Twitch-only rendering (or to debug a misbehaving source).
@@ -38,5 +42,22 @@ public enum EmoteSourceSettings {
     public static func ffzEnabled() -> Bool { bool(forKey: ffzKey) }
     public static func setFFZEnabled(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: ffzKey)
+    }
+
+    // MARK: - Third-party supporter badges (#12)
+
+    public static func sevenTVBadgesEnabled() -> Bool { bool(forKey: sevenTVBadgesKey) }
+    public static func setSevenTVBadgesEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: sevenTVBadgesKey)
+    }
+
+    public static func bttvBadgesEnabled() -> Bool { bool(forKey: bttvBadgesKey) }
+    public static func setBTTVBadgesEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: bttvBadgesKey)
+    }
+
+    public static func ffzBadgesEnabled() -> Bool { bool(forKey: ffzBadgesKey) }
+    public static func setFFZBadgesEnabled(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: ffzBadgesKey)
     }
 }

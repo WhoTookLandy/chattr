@@ -1,6 +1,5 @@
 import Foundation
 import EmoteSources
-import TwitchKit
 
 /// Pure (sync, stateless) normalization of `TwitchKit.ChatMessage` →
 /// `ChatLine`. Caller passes in the EmoteIndex snapshot, current user
@@ -58,17 +57,17 @@ public enum Normalizer {
     ///     via `ChatBadgeStore.entries(for:)` and hands them in.
     /// - Returns: A fully tokenized, display-ready `ChatLine`.
     public static func normalize(
-        message: ChatMessage,
+        message: IncomingChatMessage,
         emoteSnapshot: [String: Emote],
         currentUserLogin: String,
         timestamp: Date,
         highlightKeywords: [String] = [],
         badges: [ChatLine.AuthorBadge] = []
     ) -> ChatLine {
-        // Walk Twitch's pre-tokenized fragments, expanding each one into
+        // Walk the pre-tokenized fragments, expanding each one into
         // zero-or-more LineRuns.
         let tokenized = tokenizeFragments(
-            message.message.fragments,
+            message.fragments,
             emoteSnapshot: emoteSnapshot,
             currentUserLogin: currentUserLogin
         )
@@ -147,150 +146,75 @@ public enum Normalizer {
     /// `timestamp` is the receipt time the caller captured for the event
     /// (the payload carries no send time).
     public static func line(
-        from notification: EventSubChatNotification,
+        from notice: IncomingChatNotice,
         emoteSnapshot: [String: Emote] = [:],
         currentUserLogin: String = "",
         timestamp: Date
     ) -> ChatLine? {
-        // Dispatch on noticeType to find the right payload and build the
-        // matching bubble kind.
         let kind: ChatLine.Kind
         var runs: [LineRun] = []
         var isHighlighted = false
 
-        switch notification.noticeType {
-        case "sub":
-            // First-time sub. The `sub` optional carries tier + duration.
-            guard let sub = notification.sub else { return nil }
+        switch notice.payload {
+        case .sub(let tier, let monthsCount, let isResub, let isGift, let isPrime):
+            let userMsg = (isResub && !notice.messageText.isEmpty) ? notice.messageText : nil
             kind = .subBubble(.init(
-                chatterDisplayName: notification.chatterUserName,
-                tier: tier(from: sub.subTier, isPrime: sub.isPrime),
-                monthsCount: sub.durationMonths,
-                isResub: false,
-                isGift: false,
-                isPrime: sub.isPrime,
-                systemMessage: notification.systemMessage,
-                userMessage: nil
-            ))
-
-        case "resub":
-            guard let resub = notification.resub else { return nil }
-            // Resubs sometimes carry the user's accompanying text in
-            // `message.text` (the part after the cumulative-months
-            // template). We pass it through as `userMessage` so the
-            // renderer can show it under the system text.
-            let userMsg = notification.message.text.isEmpty ? nil : notification.message.text
-            kind = .subBubble(.init(
-                chatterDisplayName: notification.chatterUserName,
-                tier: tier(from: resub.subTier, isPrime: resub.isPrime),
-                monthsCount: resub.cumulativeMonths,
-                isResub: true,
-                isGift: resub.isGift,
-                isPrime: resub.isPrime,
-                systemMessage: notification.systemMessage,
+                chatterDisplayName: notice.chatterUserName,
+                tier: tier,
+                monthsCount: monthsCount,
+                isResub: isResub,
+                isGift: isGift,
+                isPrime: isPrime,
+                systemMessage: notice.systemMessage,
                 userMessage: userMsg
             ))
 
-        case "sub_gift":
-            guard let gift = notification.subGift else { return nil }
-            kind = .subBubble(.init(
-                chatterDisplayName: notification.chatterUserName,
-                tier: tier(from: gift.subTier, isPrime: false),
-                monthsCount: gift.durationMonths,
-                isResub: false,
-                isGift: true,
-                isPrime: false,
-                systemMessage: notification.systemMessage,
-                userMessage: nil
-            ))
-
-        case "community_sub_gift":
-            // Community gift: "X gifted N subs to the community" — no
-            // individual recipient to call out. Treat as a generic sub
-            // bubble using the community payload.
-            guard let community = notification.communitySubGift else { return nil }
-            kind = .subBubble(.init(
-                chatterDisplayName: notification.chatterUserName,
-                tier: tier(from: community.subTier, isPrime: false),
-                monthsCount: nil,
-                isResub: false,
-                isGift: true,
-                isPrime: false,
-                systemMessage: notification.systemMessage,
-                userMessage: nil
-            ))
-
-        case "raid":
-            // Raid coming IN to the channel via the notification topic.
-            // (The separate channel.raid topic also exists — same data
-            // in a different shape; we render either as a raidBubble.)
-            guard let raid = notification.raid else { return nil }
+        case .raid(let fromDisplayName, let viewers):
             kind = .raidBubble(.init(
-                fromBroadcasterDisplayName: raid.userName,
-                viewers: raid.viewerCount
+                fromBroadcasterDisplayName: fromDisplayName,
+                viewers: viewers
             ))
 
-        case "announcement":
-            // Twitch sends an empty `system_message` on chat announcements and
-            // puts the actual announcement copy (with Twitch emote/mention
-            // fragments) in `message`. Tokenize through the same fragment +
-            // third-party emote pipeline as regular chat messages so Twitch,
-            // 7TV, BTTV, and FFZ emotes all render inline.
-            if !notification.message.fragments.isEmpty {
+        case .announcement(let colorName):
+            if !notice.fragments.isEmpty {
                 let tokenized = tokenizeFragments(
-                    notification.message.fragments,
+                    notice.fragments,
                     emoteSnapshot: emoteSnapshot,
                     currentUserLogin: currentUserLogin
                 )
                 runs = tokenized.runs
                 isHighlighted = tokenized.sawSelfMention
             } else {
-                let fallbackText = notification.message.text.isEmpty
-                    ? notification.systemMessage
-                    : notification.message.text
+                let fallbackText = notice.messageText.isEmpty
+                    ? notice.systemMessage
+                    : notice.messageText
                 runs = wordRuns(text: fallbackText, emoteSnapshot: emoteSnapshot)
             }
             guard !runs.isEmpty else { return nil }
             kind = .announcementBubble(.init(
-                color: .init(twitchColor: notification.announcement?.color)
+                color: .init(twitchColor: colorName)
             ))
 
-        case "charity_donation", "bits_badge_tier",
-             "prime_paid_upgrade", "gift_paid_upgrade", "pay_it_forward":
-            // Unstructured-but-still-visible notices. Render the
-            // Twitch-formatted text in a generic system bubble.
-            kind = .systemBubble(text: notification.systemMessage)
-
-        default:
-            // Unknown / future notice types — skip rather than render
-            // half-formed. Worth logging in the caller.
-            return nil
+        case .system:
+            kind = .systemBubble(text: notice.systemMessage)
         }
 
         return ChatLine(
-            id: notification.messageId,
+            id: notice.messageId,
             kind: kind,
-            originalBadges: notification.badges,
-            authorUserId: notification.chatterUserId,
-            authorDisplayName: notification.chatterUserName,
-            authorUserLogin: notification.chatterUserLogin,
-            authorColor: notification.color ?? "",
+            originalBadges: notice.badges,
+            authorUserId: notice.chatterUserId,
+            authorDisplayName: notice.chatterUserName,
+            authorUserLogin: notice.chatterUserLogin,
+            authorColor: notice.color,
             runs: runs,
             isHighlighted: isHighlighted,
             timestamp: timestamp
         )
     }
 
-    /// Convert a `channel.raid` EventSub event (someone raiding INTO the
-    /// channel we're watching) into a raidBubble `ChatLine`. Distinct
-    /// from the `raid` notice inside `EventSubChatNotification` —
-    /// channel.raid is the dedicated topic with simpler payload.
-    ///
-    /// The payload has no message id, so the caller mints one — once, when
-    /// the event arrives (see `raidLineID`) — and stores the resulting line.
-    /// Minting it here from the clock gave the same raid a new row identity
-    /// every time it was re-normalized (each tab re-prime).
-    public static func line(from raid: EventSubRaid, id: String, timestamp: Date) -> ChatLine {
+    /// Convert a platform-neutral raid event into a `.raidBubble` `ChatLine`.
+    public static func line(from raid: IncomingChatRaid, id: String, timestamp: Date) -> ChatLine {
         ChatLine(
             id: id,
             kind: .raidBubble(.init(
@@ -304,43 +228,19 @@ public enum Normalizer {
         )
     }
 
-    /// Row id for a `channel.raid` event received at `receivedAt`: the
+    /// Row id for a raid event received at `receivedAt`: the
     /// raider plus the arrival millisecond. Call once per event.
     public static func raidLineID(fromBroadcasterUserId: String, receivedAt: Date) -> String {
         "raid-\(fromBroadcasterUserId)-\(Int(receivedAt.timeIntervalSince1970 * 1000))"
     }
 
-    /// Map TwitchKit's `SubscriptionTier` enum + `isPrime` flag → our
-    /// internal `Tier`. The `isPrime` flag wins over the tier value when
-    /// set, because Twitch reports Prime subs as Tier 1 via the tier
-    /// value alone (the prime designation is carried separately).
-    /// `.unknown` falls back to `.t1` — better to render *something*
-    /// than skip the bubble entirely.
-    private static func tier(from twitchTier: SubscriptionTier, isPrime: Bool) -> ChatLine.SubBubble.Tier {
-        if isPrime { return .prime }
-        switch twitchTier {
-        case .tier1: return .t1
-        case .tier2: return .t2
-        case .tier3: return .t3
-        case .prime: return .prime
-        case .unknown: return .t1
-        }
-    }
-
     // MARK: - Tokenization
 
-    /// Expand Twitch's pre-tokenized fragments into word-level `LineRun`s,
-    /// upgrading matching words against `emoteSnapshot` and flagging any
-    /// self-mention against `currentUserLogin`.
-    ///
-    /// Text content is NOT tokenized per fragment: adjacent text-ish
-    /// fragments are buffered into `pendingText` and tokenized as one
-    /// stream when a non-text fragment (or end of message) is hit.
-    /// Word boundaries come from whitespace in the content, never
-    /// from fragment seams — a word Twitch splits across two text
-    /// fragments must reassemble, not render as two half-words.
+    /// Expand pre-tokenized fragments into word-level `LineRun`s, upgrading
+    /// matching words against `emoteSnapshot` and flagging any self-mention
+    /// against `currentUserLogin`.
     private static func tokenizeFragments(
-        _ fragments: [ChatFragment],
+        _ fragments: [IncomingChatFragment],
         emoteSnapshot: [String: Emote],
         currentUserLogin: String
     ) -> (runs: [LineRun], sawSelfMention: Bool) {
@@ -355,47 +255,24 @@ public enum Normalizer {
         }
 
         for fragment in fragments {
-            switch fragment.type {
-            case .text:
-                pendingText += fragment.text
+            switch fragment {
+            case .text(let text):
+                pendingText += text
 
-            case .emote:
-                // Twitch-native emote, pre-resolved by Twitch's event.
-                if let ref = fragment.emote {
-                    flushPendingText()
-                    runs.append(.twitchEmote(reference: ref, displayName: fragment.text))
-                } else {
-                    // Defensive: if Twitch ever sends a .emote fragment
-                    // without an EmoteReference (shouldn't happen, but
-                    // future schema changes could), fall back to text.
-                    pendingText += fragment.text
-                }
+            case .emote(let reference, let text):
+                flushPendingText()
+                runs.append(.twitchEmote(reference: reference, displayName: text))
 
-            case .mention:
-                // Twitch already resolved @username for us — extract the
-                // login from the reference, mark `isMe` if it matches.
-                if let mention = fragment.mention {
-                    let isMe = !currentUserLogin.isEmpty
-                        && mention.userLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
-                    if isMe { sawSelfMention = true }
-                    flushPendingText()
-                    runs.append(.mention(login: mention.userLogin, isMe: isMe))
-                } else {
-                    pendingText += fragment.text
-                }
+            case .mention(let userLogin):
+                let isMe = !currentUserLogin.isEmpty
+                    && userLogin.caseInsensitiveCompare(currentUserLogin) == .orderedSame
+                if isMe { sawSelfMention = true }
+                flushPendingText()
+                runs.append(.mention(login: userLogin, isMe: isMe))
 
-            case .cheermote:
-                if let cheer = fragment.cheermote {
-                    flushPendingText()
-                    runs.append(.cheermote(prefix: cheer.prefix, bits: cheer.bits, tier: cheer.tier))
-                } else {
-                    pendingText += fragment.text
-                }
-
-            case .unknown:
-                // Future Twitch fragment types we don't yet handle —
-                // render the surface text rather than dropping content.
-                pendingText += fragment.text
+            case .cheermote(let prefix, let bits, let tier):
+                flushPendingText()
+                runs.append(.cheermote(prefix: prefix, bits: bits, tier: tier))
             }
         }
         flushPendingText()

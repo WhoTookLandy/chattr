@@ -204,8 +204,10 @@ struct ChatTranscript: View {
         .onChange(of: isVisible) { _, _ in
             recordDiagnostics(reason: "visibilityChanged")
         }
-        .onChange(of: chatModel.changeVersion) { _, _ in
-            updateDiagnosticSnapshot()
+        .onChange(of: isVisible ? chatModel.changeVersion : 0) { _, _ in
+            if isVisible {
+                updateDiagnosticSnapshot()
+            }
         }
     }
 
@@ -272,11 +274,12 @@ struct ChatTranscript: View {
         ZStack {
             ChatListView(
                 // Pass the publish VERSION (an Int), not the lines array — that's
-                // what keeps this body off the full-array dependency. It only
-                // triggers the update; the controller pulls every change since
-                // its own last version (or, rarely, a snapshot) via the
-                // closures, inside its own update pass.
-                changeVersion: chatModel.changeVersion,
+                // what keeps this body off the full-array dependency. Gate the
+                // read on `isVisible` so mounted off-screen pager neighbours
+                // don't observe `changeVersion` at flush rate (~20/s). When
+                // the page becomes visible, `isVisible` flips and `ChatListVC`
+                // catches up in one pass.
+                changeVersion: isVisible ? chatModel.changeVersion : 0,
                 changes: { chatModel.changes(since: $0) },
                 snapshot: { chatModel.transcriptSnapshot() },
                 rowContent: { line in rowContent(line) },

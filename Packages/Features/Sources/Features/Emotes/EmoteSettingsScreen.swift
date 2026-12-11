@@ -1,23 +1,18 @@
 import SwiftUI
 import Core
 
-/// Settings → Chat → Emotes. Per-source toggles for the third-party emote
-/// providers, plus emote playback preferences (Animated Emotes moved
-/// here from Chat Appearance — it's an emote setting, not a text one).
-///
-/// Source toggles write through `EmoteSourceSettings` (Core), which
-/// `ChannelSessionRegistry` reads when constructing a channel's
-/// `EmoteIndex` — so changes apply on the next channel open, the same
-/// lifecycle as highlight keywords and chat filters.
+/// Settings → Chat → Emotes. Per-source toggles for third-party emote
+/// providers, per-provider third-party supporter badges (#12), and emote
+/// playback preferences.
 struct EmoteSettingsScreen: View {
 
-    /// Working copies seeded from persisted values; writes go through
-    /// both (instant UI + persistence). Not @AppStorage because the keys
-    /// live in `EmoteSourceSettings`' namespace, mirroring the
-    /// HighlightSettings pattern.
     @State private var sevenTV: Bool = EmoteSourceSettings.sevenTVEnabled()
     @State private var bttv: Bool = EmoteSourceSettings.bttvEnabled()
     @State private var ffz: Bool = EmoteSourceSettings.ffzEnabled()
+
+    @State private var sevenTVBadges: Bool = EmoteSourceSettings.sevenTVBadgesEnabled()
+    @State private var bttvBadges: Bool = EmoteSourceSettings.bttvBadgesEnabled()
+    @State private var ffzBadges: Bool = EmoteSourceSettings.ffzBadgesEnabled()
 
     @AppStorage(ChatAppearance.animatedEmotesKey) private var animatedEmotes: Bool = true
 
@@ -46,6 +41,31 @@ struct EmoteSettingsScreen: View {
                 Text("Third-Party Sources")
             } footer: {
                 Text("Emotes from these services appear in chat and the emote picker. Twitch's own emotes are always on. Changes apply the next time you open a channel.")
+            }
+
+            Section {
+                Toggle(isOn: Binding(
+                    get: { sevenTVBadges },
+                    set: { sevenTVBadges = $0; EmoteSourceSettings.setSevenTVBadgesEnabled($0) }
+                )) {
+                    Text("7TV Badges")
+                }
+                Toggle(isOn: Binding(
+                    get: { bttvBadges },
+                    set: { bttvBadges = $0; EmoteSourceSettings.setBTTVBadgesEnabled($0) }
+                )) {
+                    Text("BetterTTV Badges")
+                }
+                Toggle(isOn: Binding(
+                    get: { ffzBadges },
+                    set: { ffzBadges = $0; EmoteSourceSettings.setFFZBadgesEnabled($0) }
+                )) {
+                    Text("FrankerFaceZ Badges")
+                }
+            } header: {
+                Text("Third-Party Badges")
+            } footer: {
+                Text("Supporter and contributor badges shown alongside Twitch badges next to usernames. Applies on the next channel open.")
             }
 
             Section {

@@ -106,6 +106,13 @@ public enum Endpoints {
         public static func userByTwitchID(_ id: String) -> URL {
             usersBase.appending(component: id)
         }
+
+        /// CDN URL for a 7TV supporter/cosmetic badge image (`2x` scale).
+        public static func badgeCDN(id: String) -> URL {
+            URL(string: "https://cdn.7tv.app/badge")!
+                .appending(component: id)
+                .appending(component: "2x")
+        }
     }
 
     // MARK: - BetterTTV (BTTV)
@@ -116,6 +123,9 @@ public enum Endpoints {
 
         /// Global emotes.
         public static let globalEmotes = URL(string: "https://api.betterttv.net/3/cached/emotes/global")!
+
+        /// Global supporter/contributor badge assignments keyed by Twitch user ID.
+        public static let globalBadges = URL(string: "https://api.betterttv.net/3/cached/badges/twitch")!
 
         /// Per-channel emote set, keyed by Twitch broadcaster id. Returns
         /// a user object with `channelEmotes[]` + `sharedEmotes[]`.
@@ -166,6 +176,9 @@ public enum Endpoints {
 
         /// Global emote sets — flatten emoticons across all sets.
         public static let globalSet = URL(string: "https://api.frankerfacez.com/v1/set/global")!
+
+        /// Global supporter/contributor badge definitions and assigned Twitch user IDs.
+        public static let globalBadges = URL(string: "https://api.frankerfacez.com/v1/badges/ids")!
 
         /// Per-channel emote room, keyed by Twitch broadcaster *login*
         /// (lowercase username), NOT id. This is why

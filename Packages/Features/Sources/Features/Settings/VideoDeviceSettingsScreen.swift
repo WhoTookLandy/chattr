@@ -1,4 +1,5 @@
 import SwiftUI
+import Playback
 
 /// Settings → Video & Device: the in-chat stream player (what happens when
 /// a chat opens, picture in picture, quality), the landscape layout, and
