@@ -196,10 +196,17 @@ extension AccountStore {
         // token gate, so this save is dropped if the client was retired first.
         try await twitchClient.auth.setToken(newToken)
         try Self.checkStillCurrent(entry, login: login)
-        // Mirror to chattr-side cache so the next failure has somewhere
-        // to recover from even if TwitchKit clears its store again. No
-        // suspension between the check above and this write.
-        OAuthRefreshTokenCache.save(refreshToken: newToken.refreshToken, for: userId, in: refreshTokenKeychain)
+        // Mirror to chattr-side cache off the main actor, serialized under the
+        // account's token gate so it can never land after a sign-out's delete.
+        await clients.tokenGate(forUserId: userId).withLock {
+            guard entry.lifecycle.isActive else { return }
+            await OAuthRefreshTokenCache.saveAsync(
+                refreshToken: newToken.refreshToken,
+                for: userId,
+                in: refreshTokenKeychain
+            )
+        }
+        try Self.checkStillCurrent(entry, login: login)
         recordTokenExpiry(of: newToken, forUserId: userId)
         logger.info("Refreshed tokens for @\(login, privacy: .public)")
         return newToken

@@ -483,7 +483,7 @@ struct ChatRow: View, Equatable {
         let nameColor = usernameColor
         let imgScale = appearance.imageScale
         if rendersAsSingleText {
-            singleTextBody(bodyFont: bodyFont, nameColor: nameColor, includeTimestamp: false)
+            singleTextBody(bodyFont: bodyFont, nameColor: nameColor, imageScale: imgScale, includeTimestamp: false)
         } else {
             flowBody(bodyFont: bodyFont, nameColor: nameColor, imageScale: imgScale, includeTimestamp: false)
         }
@@ -507,7 +507,7 @@ struct ChatRow: View, Equatable {
         let imgScale = appearance.imageScale
         Group {
             if rendersAsSingleText {
-                singleTextBody(bodyFont: bodyFont, nameColor: nameColor)
+                singleTextBody(bodyFont: bodyFont, nameColor: nameColor, imageScale: imgScale)
             } else {
                 flowBody(bodyFont: bodyFont, nameColor: nameColor, imageScale: imgScale)
             }
@@ -541,16 +541,28 @@ struct ChatRow: View, Equatable {
 
     // MARK: - Single-Text rows
 
-    /// True when the row has no inline images — no emote runs and no badges
-    /// to draw — so timestamp, name and message render as ONE `Text`.
+    /// True when the row has no inline emote runs, so timestamp, optional
+    /// leading badges, username and message render as ONE `Text` (with badges
+    /// overlaid over a reserved leading inline spacer on UIKit).
     ///
-    /// Only then: `FlowLayout` places each subview as a rectangle, so a
-    /// long `Text` sharing the flow with a badge or an emote would drop to
-    /// a row of its own instead of wrapping around it. With nothing else
-    /// in the row the single `Text` wraps the way the words did, for one
-    /// text layout instead of one per word.
+    /// Rows with emotes still use `FlowLayout` because inline animated emotes
+    /// and zero-width overlays need independent view boxes mid-paragraph.
     private var rendersAsSingleText: Bool {
-        (!appearance.showBadges || badgeEntries.isEmpty) && Self.isTextOnly(line.runs)
+        Self.canRenderAsSingleText(
+            runs: line.runs,
+            hasVisibleBadges: appearance.showBadges && !badgeEntries.isEmpty
+        )
+    }
+
+    /// Pure decision for whether a row takes the single-`Text` fast path.
+    /// On UIKit, leading badges ride on a cached clear inline spacer so
+    /// badge + text-only rows avoid per-word `FlowLayout` subviews too.
+    nonisolated static func canRenderAsSingleText(runs: [LineRun], hasVisibleBadges: Bool) -> Bool {
+        #if canImport(UIKit)
+        return isTextOnly(runs)
+        #else
+        return !hasVisibleBadges && isTextOnly(runs)
+        #endif
     }
 
     /// True when no run is an inline image (third-party or Twitch emote).
@@ -565,21 +577,55 @@ struct ChatRow: View, Equatable {
         }
     }
 
+    #if canImport(UIKit)
+    private struct BadgeSpacerKey: Hashable {
+        let widthTenths: Int
+        let heightTenths: Int
+    }
+
+    @MainActor private static var badgeSpacerCache: [BadgeSpacerKey: UIImage] = [:]
+
+    /// Transparent `UIImage` reserving the exact horizontal span of the
+    /// leading badge strip inside a single-`Text` row so wrapped lines flow
+    /// flush at the leading edge while badges sit in the `.topLeading` overlay.
+    @MainActor
+    private static func badgeSpacerImage(width: CGFloat, height: CGFloat) -> UIImage {
+        let key = BadgeSpacerKey(
+            widthTenths: max(1, Int((width * 10).rounded())),
+            heightTenths: max(1, Int((height * 10).rounded()))
+        )
+        if let cached = badgeSpacerCache[key] { return cached }
+        let size = CGSize(width: CGFloat(key.widthTenths) / 10, height: CGFloat(key.heightTenths) / 10)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in }
+        badgeSpacerCache[key] = image
+        return image
+    }
+    #endif
+
     /// The whole row as one wrapping `Text`. Matches the flow rendering:
     /// full width, never truncated, 4pt between lines (the flow's row
     /// spacing), and the same per-piece fonts and colors.
     private func singleTextBody(
         bodyFont: Font,
         nameColor: Color,
+        imageScale imgScale: CGFloat,
         includeTimestamp: Bool = true
     ) -> some View {
-        var text = AttributedString()
-        if includeTimestamp && appearance.showTimestamps {
+        let showTimestampPrefix = includeTimestamp && appearance.showTimestamps
+        let visibleBadges = (appearance.showBadges && !line.authorDisplayName.isEmpty) ? badgeEntries : []
+
+        var timestampAttr = AttributedString()
+        if showTimestampPrefix {
             var stamp = AttributedString(line.timestamp.formatted(Self.timestampFormat) + " ")
             stamp.font = Font.system(size: appearance.textSizePoints * 0.8).monospacedDigit()
             stamp.foregroundColor = Color.secondary
-            text.append(stamp)
+            timestampAttr.append(stamp)
         }
+
+        var bodyAttr = AttributedString()
         if !line.authorDisplayName.isEmpty {
             let nameFont = bodyFont.weight(.semibold)
             if let pair = loginAnnotationPair {
@@ -589,51 +635,84 @@ struct ChatRow: View, Equatable {
                 var secondary = AttributedString(" (\(pair.secondary))")
                 secondary.font = nameFont
                 secondary.foregroundColor = Color.secondary
-                text.append(primary)
-                text.append(secondary)
+                bodyAttr.append(primary)
+                bodyAttr.append(secondary)
             } else {
                 var name = AttributedString(line.authorDisplayName)
                 name.font = nameFont
                 name.foregroundColor = nameColor
-                text.append(name)
+                bodyAttr.append(name)
             }
             // No font on the colon, as in the flow rendering.
             var colon = AttributedString(":")
             colon.foregroundColor = Color.secondary
-            text.append(colon)
+            bodyAttr.append(colon)
             if !line.runs.isEmpty {
                 var gap = AttributedString(" ")
                 gap.font = bodyFont
-                text.append(gap)
+                bodyAttr.append(gap)
             }
         }
         if !line.runs.isEmpty {
-            text.append(Self.attributedBody(line.runs, font: bodyFont))
+            bodyAttr.append(Self.attributedBody(line.runs, font: bodyFont))
         }
-        return Text(text)
+
+        let composedText: Text = {
+            #if canImport(UIKit)
+            if !visibleBadges.isEmpty {
+                let badgeSize = 18 * imgScale
+                let stripWidth = CGFloat(visibleBadges.count) * (badgeSize + 4)
+                let spacer = Text(Image(uiImage: Self.badgeSpacerImage(width: stripWidth, height: badgeSize)))
+                    .baselineOffset(-3 * imgScale)
+                if showTimestampPrefix {
+                    return Text("\(Text(timestampAttr))\(spacer)\(Text(bodyAttr))")
+                }
+                return Text("\(spacer)\(Text(bodyAttr))")
+            }
+            #endif
+            var combined = timestampAttr
+            combined.append(bodyAttr)
+            return Text(combined)
+        }()
+
+        let needsOverlay = !line.authorDisplayName.isEmpty && (authorTapAction != nil || !visibleBadges.isEmpty)
+        return composedText
             .lineSpacing(4)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .topLeading) {
-                if let authorTapAction, !line.authorDisplayName.isEmpty {
-                    // Overlay a transparent button sized to just the username
-                    // prefix so tapping the author opens their user card while
-                    // tapping the message text (or links) stays unaffected.
+                if needsOverlay {
+                    // Overlay badges + a transparent button sized to just the
+                    // username prefix so tapping the author opens their user
+                    // card while tapping the message text (or links) stays
+                    // unaffected.
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
-                        if includeTimestamp && appearance.showTimestamps {
+                        if showTimestampPrefix {
                             Text(line.timestamp.formatted(Self.timestampFormat) + " ")
                                 .font(Font.system(size: appearance.textSizePoints * 0.8).monospacedDigit())
                                 .hidden()
                                 .allowsHitTesting(false)
                         }
-                        Button(action: authorTapAction) {
-                            Text("\(usernamePrefix(bodyFont: bodyFont, color: nameColor))\(Text(":").foregroundStyle(.secondary))")
-                                .hidden()
-                                .overlay { Color.clear }
-                                .contentShape(Rectangle())
+                        if !visibleBadges.isEmpty {
+                            HStack(spacing: 4) {
+                                ForEach(visibleBadges, id: \.url) { entry in
+                                    BadgeImage(entry: entry, scale: imgScale)
+                                }
+                            }
+                            .padding(.trailing, 4)
+                            .alignmentGuide(.firstTextBaseline) { d in d[.bottom] - 3 * imgScale }
+                            .allowsHitTesting(false)
                         }
-                        .buttonStyle(.plain)
-                        .contentShape(Rectangle())
+                        if let authorTapAction {
+                            Button(action: authorTapAction) {
+                                Text("\(usernamePrefix(bodyFont: bodyFont, color: nameColor))\(Text(":").foregroundStyle(.secondary))")
+                                    .hidden()
+                                    .overlay { Color.clear }
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contentShape(Rectangle())
+                        }
                     }
                     .accessibilityHidden(true)
                 }

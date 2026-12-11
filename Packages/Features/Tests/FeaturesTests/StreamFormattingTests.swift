@@ -6,13 +6,15 @@ import ChatModel
 @Suite("Stream metadata formatting")
 struct StreamFormattingTests {
 
-    @Test("VOD durations parse to seconds", arguments: [
-        ("3h2m1s", 3 * 3600 + 2 * 60 + 1),
-        ("45m10s", 45 * 60 + 10),
+    private static let vodDurationCases: [(String, Int)] = [
+        ("3h2m1s", 10_921),
+        ("45m10s", 2_710),
         ("12s", 12),
-        ("2h", 7200),
+        ("2h", 7_200),
         ("", 0),
-    ])
+    ]
+
+    @Test("VOD durations parse to seconds", arguments: vodDurationCases)
     func vodDuration(input: String, expected: Int) {
         #expect(ChannelStatusStore.seconds(inTwitchDuration: input) == TimeInterval(expected))
     }

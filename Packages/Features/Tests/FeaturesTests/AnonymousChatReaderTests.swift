@@ -26,12 +26,13 @@ struct AnonymousChatReaderTests {
         #expect(message.color == nil)
     }
 
-    @Test("Unwraps /me actions")
+    @Test("Unwraps /me actions and keeps Twitch emote spans aligned")
     func action() throws {
-        let line = ":bot!bot@bot.tmi.twitch.tv PRIVMSG #channel :\u{1}ACTION waves\u{1}"
+        let line = "@emotes=25:6-10 :bot!bot@bot.tmi.twitch.tv PRIVMSG #channel :\u{1}ACTION waves Kappa\u{1}"
         let message = try #require(AnonymousChatReader.parsePrivmsg(line))
         #expect(message.isAction)
-        #expect(message.text == "waves")
+        #expect(message.text == "waves Kappa")
+        #expect(message.twitchEmotes == [.init(id: "25", start: 6, end: 10)])
     }
 
     @Test("Parses moderation commands' tags and target")

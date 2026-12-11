@@ -257,22 +257,22 @@ final class TwitchClientCache {
     /// first (and this does nothing) or starts after (and finds the slot
     /// empty). Neither can leave the old client cached-out but still active.
     ///
-    /// `cleanup` must be synchronous: it is how a sign-out drops the rest of
-    /// the account's session state (refresh-token mirror, selection,
-    /// `needsReauth`) atomically with the eviction.
+    /// `cleanup` runs while the account's token gate is held, so a sign-out
+    /// drops the rest of the account's session state (off-main refresh-token
+    /// mirror delete, selection, `needsReauth`) atomically with the eviction.
     @discardableResult
     func evict(
         userId: String,
         ifCurrent lifecycle: TwitchClientLifecycle,
-        cleanup: () -> Void = {}
+        cleanup: () async -> Void = {}
     ) async -> Bool {
         let gate = tokenGate(forUserId: userId)
-        return await gate.withLock { () -> Bool in
+        return await gate.withLock { () async -> Bool in
             guard isCurrent(lifecycle, forUserId: userId) else { return false }
             entries.removeValue(forKey: userId)
             lifecycle.retire()
             gate.resetFreshness()
-            cleanup()
+            await cleanup()
             return true
         }
     }

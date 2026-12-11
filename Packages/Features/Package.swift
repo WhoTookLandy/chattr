@@ -24,10 +24,9 @@ let package = Package(
         // decode off-main, evicts under memory pressure, and ships
         // animated WebP/GIF (relevant for slice 4 animated emotes).
         //
-        // Pinning to 13.0.0 minimum — that's the first major with
-        // Swift 6 strict concurrency support, matching this package's
-        // language mode.
-        .package(url: "https://github.com/kean/Nuke.git", from: "13.0.0"),
+        // Exact pin matching TwitchKit so CI and TestFlight resolve the exact
+        // same Nuke version even without committed Package.resolved files.
+        .package(url: "https://github.com/kean/Nuke.git", exact: "13.0.6"),
     ],
     targets: [
         .target(

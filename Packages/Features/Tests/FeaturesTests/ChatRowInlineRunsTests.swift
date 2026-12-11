@@ -39,6 +39,17 @@ struct ChatRowInlineRunsTests {
         #expect(!ChatRow.isTextOnly([.twitchEmote(reference: reference, displayName: "Kappa")]))
     }
 
+    @Test("Text-only rows with badges use the single-Text fast path on UIKit")
+    func singleTextWithBadges() {
+        let plain: [LineRun] = [.text("hello"), .text("world")]
+        #if canImport(UIKit)
+        #expect(ChatRow.canRenderAsSingleText(runs: plain, hasVisibleBadges: true))
+        #else
+        #expect(!ChatRow.canRenderAsSingleText(runs: plain, hasVisibleBadges: true))
+        #endif
+        #expect(!ChatRow.canRenderAsSingleText(runs: [emote("Pog")], hasVisibleBadges: true))
+    }
+
     @Test("Runs join with single spaces, each kind in its visual form")
     func attributedBodyText() {
         let body = ChatRow.attributedBody(

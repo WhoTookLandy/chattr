@@ -127,7 +127,7 @@ logger.info("count = \(count)")
 
 ### Subsystem hierarchy
 
-All loggers share `subsystem = "com.andrewbeshay.chattr"`. The category
+All loggers share `subsystem = "com.landy.chattr"`. The category
 identifies the source: `AppLogger.make("Features.ChatScreen")`,
 `AppLogger.make("Channels.Registry")`, etc. By convention, category is
 `<package>.<file-stem-or-component>`.

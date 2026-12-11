@@ -182,8 +182,9 @@ public struct AppLog: Sendable {
 /// with `privacy: .private` — `AppLogMessage` redacts them to `<private>`
 /// before writing to either `os.Logger` or `DiagnosticLogStore`.
 public enum AppLogger {
-    /// Bundle-identifier-style subsystem name used by every chattr logger.
-    public static let subsystem = "com.andrewbeshay.chattr"
+    /// Bundle-identifier-style subsystem name used by every chattr logger
+    /// (matches `PRODUCT_BUNDLE_IDENTIFIER`).
+    public static let subsystem = "com.landy.chattr"
 
     /// Convenience builder: `AppLogger.make("Accounts")` → dual-sink `AppLog`
     /// writing to both `os.Logger` and `DiagnosticLogStore.shared`.

@@ -127,16 +127,17 @@ public final class HighlightSoundPlayer {
 
     private func runSetup() async {
         #if os(iOS)
-        // Look for a bundled custom sound. Multiple extensions so a
-        // future asset can be any common format.
-        let candidateExtensions = ["caf", "aiff", "wav", "mp3"]
-        var soundURL: URL?
-        for ext in candidateExtensions {
-            if let url = Bundle.main.url(forResource: "highlight", withExtension: ext) {
-                soundURL = url
-                break
+        // Look for a bundled custom sound off the main actor so bundle disk
+        // probes never touch the hot message path.
+        let soundURL: URL? = await Task.detached(priority: .utility) { () -> URL? in
+            let candidateExtensions = ["caf", "aiff", "wav", "mp3"]
+            for ext in candidateExtensions {
+                if let url = Bundle.main.url(forResource: "highlight", withExtension: ext) {
+                    return url
+                }
             }
-        }
+            return nil
+        }.value
 
         guard let url = soundURL else {
             // No bundled asset — we'll use the system-sound fallback.

@@ -217,7 +217,7 @@ public final class AccountStore {
         // 3. Cache the refresh_token chattr-side so it survives TwitchKit's
         //    defensive `logout()` if a future refresh fails (see
         //    OAuthRefreshTokenCache header for the full rationale).
-        OAuthRefreshTokenCache.save(refreshToken: token.refreshToken, for: user.id, in: refreshTokenKeychain)
+        await OAuthRefreshTokenCache.saveAsync(refreshToken: token.refreshToken, for: user.id, in: refreshTokenKeychain)
         recordTokenExpiry(of: token, forUserId: user.id)
         // The swap is done whether or not the row write below succeeds.
         if reauthorized {
@@ -316,7 +316,7 @@ public final class AccountStore {
             // outlived the row.
             await clients.evict(userId: userId, ifCurrent: expected.lifecycle) {
                 stashExpiryBanner(userId: userId, reason: reason)
-                OAuthRefreshTokenCache.delete(for: userId, in: refreshTokenKeychain)
+                await OAuthRefreshTokenCache.deleteAsync(for: userId, in: refreshTokenKeychain)
                 clearTokenExpiry(forUserId: userId)
             }
             return
@@ -338,7 +338,7 @@ public final class AccountStore {
 
         let signedOut = await clients.evict(userId: userId, ifCurrent: expected.lifecycle) {
             stashExpiryBanner(userId: userId, reason: reason)
-            OAuthRefreshTokenCache.delete(for: userId, in: refreshTokenKeychain)
+            await OAuthRefreshTokenCache.deleteAsync(for: userId, in: refreshTokenKeychain)
             clearTokenExpiry(forUserId: userId)
             // Mark, don't delete — see the doc comment. Also clear the stored
             // selection if it pointed here, so RootView's fallback picks a
@@ -422,7 +422,7 @@ public final class AccountStore {
             // Clear our refresh_token cache for this user too — TwitchKit's
             // logout only touches its own store; our fallback cache is
             // separate (intentionally — see OAuthRefreshTokenCache header).
-            OAuthRefreshTokenCache.delete(for: userId, in: refreshTokenKeychain)
+            await OAuthRefreshTokenCache.deleteAsync(for: userId, in: refreshTokenKeychain)
             clearTokenExpiry(forUserId: userId)
             // If we removed the active account, clear the stored selection so
             // RootView's @AppStorage fallback (accounts.first by addedAt)
@@ -496,11 +496,19 @@ public final class AccountStore {
                 logger.info("warmRefreshTokenCache: TwitchKit token has no refresh_token for @\(login)")
                 return
             }
-            guard entry.lifecycle.isActive,
-                  OAuthRefreshTokenCache.load(for: userId, in: keychain) == nil
-            else { return }
-            OAuthRefreshTokenCache.save(refreshToken: refreshToken, for: userId, in: keychain)
-            logger.info("warmRefreshTokenCache: mirrored refresh_token for @\(login)")
+            // Serialize the check-and-write under the account's token gate so
+            // it stays off the main actor while never landing after a sign-out's
+            // delete or over a refresh's newer token.
+            let mirrored = await clients.tokenGate(forUserId: userId).withLock { () async -> Bool in
+                guard entry.lifecycle.isActive else { return false }
+                let existing = try? await OAuthRefreshTokenCache.loadThrowingAsync(for: userId, in: keychain)
+                guard existing == nil else { return false }
+                await OAuthRefreshTokenCache.saveAsync(refreshToken: refreshToken, for: userId, in: keychain)
+                return true
+            }
+            if mirrored {
+                logger.info("warmRefreshTokenCache: mirrored refresh_token for @\(login)")
+            }
         } catch {
             // TwitchKit's store is empty (or unreadable). We can't backfill
             // — the user is already in the broken state and needs to
@@ -544,10 +552,28 @@ public final class AccountStore {
             !known.contains(userId) && !clients.hasSeen(userId: userId)
         }
         guard !orphans.isEmpty else { return }
-        for key in orphans {
-            keychain.delete(key: key)
-        }
+        await OAuthRefreshTokenCache.deleteKeysAsync(orphans, in: keychain)
         logger.notice("Deleted \(orphans.count) Keychain credential(s) with no account row")
+    }
+
+    // MARK: - Idle client retirement
+
+    /// Retires and disconnects an idle account's cached `TwitchClient` once
+    /// its last chat session has closed, so inactive accounts don't keep an
+    /// EventSub WebSocket and cached client alive indefinitely.
+    ///
+    /// Only retires when `matching` is still the account's cached client. Does
+    /// not touch Keychain credentials or SwiftData rows — the next call to
+    /// `client(forUserId:)` transparently creates a fresh client backed by the
+    /// same persisted token store.
+    public func retireIdleClient(forUserId userId: String, matching client: TwitchClient) async {
+        guard clients.hasCachedClient(forUserId: userId) else { return }
+        let entry = clients.entry(forUserId: userId)
+        guard entry.client === client else { return }
+        let evicted = await clients.evict(userId: userId, ifCurrent: entry.lifecycle)
+        guard evicted else { return }
+        logger.info("Retired idle TwitchClient for userId \(userId, privacy: .public); closing EventSub")
+        await entry.client.eventSub.disconnect()
     }
 
     private func fetchAccountUserIds() -> Set<String>? {

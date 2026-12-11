@@ -32,7 +32,7 @@ private let logger = AppLogger.make("Features.AnimatedImage")
 ///   disk cache we prefetched, so there's no extra network on the hot path.
 /// - Decoding goes through `AnimatedEmoteDecoder`: one in-flight fetch +
 ///   decode per (URL, pixel size) no matter how many rows show the emote,
-///   run off the main thread two at a time, with frames downsampled to the
+///   run off the main thread four at a time, with frames downsampled to the
 ///   display box and capped in count and bytes (see
 ///   `DecodedAnimation.maxFrameCount` / `maxByteCost`).
 /// - Reduce Motion → static poster frame (respects the accessibility
@@ -114,10 +114,19 @@ struct AnimatedImageView<Placeholder: View>: View {
         // A synchronous cache hit renders the final view on the FIRST pass.
         // Waiting for `.task` meant every animated emote in every new or
         // reused row drew its placeholder for a frame, then ran a second body
-        // pass — dozens of times a second in a busy chat.
-        content(shownAnimation(for: key), failed: loadedKey == key && failed, animates: animates)
+        // pass — dozens of times a second in a busy chat. The loader task is
+        // mounted in a background branch only on a cache miss so cache hits
+        // don't even allocate a SwiftUI `.task`, while `content` keeps stable
+        // structural identity across miss → loaded transitions.
+        let shown = shownAnimation(for: key)
+        content(shown, failed: loadedKey == key && failed, animates: animates)
             .frame(width: width, height: height)
-            .task(id: key) { await load(key) }
+            .background {
+                if shown == nil {
+                    Color.clear
+                        .task(id: key) { await load(key) }
+                }
+            }
     }
 
     /// The frames to draw for `key` on this pass: the ones loaded into

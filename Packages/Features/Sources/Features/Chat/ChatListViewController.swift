@@ -520,7 +520,7 @@ final class ChatListViewController: UIViewController {
                 collectionView.layoutIfNeeded()
                 pinToBottomIfNeeded()
             }
-        } else if let anchor {
+        } else if let anchor, tailing.settlesLayoutAfterApply(isReset: edit.resetIds != nil) {
             restoreTopAnchor(anchor)
         }
 

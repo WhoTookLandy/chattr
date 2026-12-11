@@ -43,15 +43,12 @@ enum GuestIRC {
     }
 
     static func message(from irc: IRCLine) -> GuestChatMessage? {
-        guard var text = irc.trailing else { return nil }
+        guard let rawText = irc.trailing else { return nil }
         let login = irc.source.split(separator: "!").first.map(String.init) ?? irc.source
 
-        // /me messages: \u{1}ACTION text\u{1}
-        var isAction = false
-        if text.hasPrefix("\u{1}ACTION "), text.hasSuffix("\u{1}") {
-            isAction = true
-            text = String(text.dropFirst(8).dropLast())
-        }
+        // /me messages: \u{1}ACTION text\u{1}. Twitch computes `emotes=`
+        // scalar offsets against the inner text after stripping the wrapper.
+        let (text, isAction) = IRCTagParser.stripActionWrapper(rawText)
 
         let displayName = irc.tags["display-name"].flatMap { $0.isEmpty ? nil : $0 } ?? login
         let color = irc.tags["color"].flatMap { $0.isEmpty ? nil : $0 }
@@ -65,57 +62,20 @@ enum GuestIRC {
             text: text,
             isAction: isAction,
             login: login,
-            // A /me body is offset by the ACTION wrapper in the raw text;
-            // positions are only reliable for plain messages.
-            twitchEmotes: isAction ? [] : parseEmoteSpans(irc.tags["emotes"] ?? ""),
+            twitchEmotes: parseEmoteSpans(irc.tags["emotes"] ?? ""),
             timestamp: irc.tags["tmi-sent-ts"].flatMap(Double.init)
                 .map { Date(timeIntervalSince1970: $0 / 1000) } ?? .now
         )
     }
 
     static func parseEmoteSpans(_ tag: String) -> [GuestEmoteSpan] {
-        var spans: [GuestEmoteSpan] = []
-        for entry in tag.split(separator: "/") {
-            let parts = entry.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2 else { continue }
-            let id = String(parts[0])
-            for range in parts[1].split(separator: ",") {
-                let bounds = range.split(separator: "-")
-                guard bounds.count == 2, let start = Int(bounds[0]), let end = Int(bounds[1]), start <= end else { continue }
-                spans.append(GuestEmoteSpan(id: id, start: start, end: end))
-            }
+        IRCTagParser.parseEmoteSpans(tag).map {
+            GuestEmoteSpan(id: $0.id, start: $0.start, end: $0.end)
         }
-        return spans.sorted { $0.start < $1.start }
     }
 
-    /// Reverses IRCv3 tag-value escaping: `\:` → `;`, `\s` → space, `\\` →
-    /// `\`, `\r` / `\n` → CR / LF; any other escaped character stands for
-    /// itself. Same table as the history parser (`BackfillProvider`), so a
-    /// display name with a space reads the same here and in signed-in
-    /// backfill.
     static func unescapeTagValue(_ value: Substring) -> String {
-        guard value.contains("\\") else { return String(value) }
-        var result = ""
-        result.reserveCapacity(value.count)
-        var index = value.startIndex
-        while index < value.endIndex {
-            let character = value[index]
-            index = value.index(after: index)
-            guard character == "\\", index < value.endIndex else {
-                result.append(character)
-                continue
-            }
-            switch value[index] {
-            case ":": result.append(";")
-            case "s": result.append(" ")
-            case "\\": result.append("\\")
-            case "r": result.append("\r")
-            case "n": result.append("\n")
-            default: result.append(value[index])
-            }
-            index = value.index(after: index)
-        }
-        return result
+        IRCTagParser.unescapeTagValue(value)
     }
 
     // MARK: - Lines
