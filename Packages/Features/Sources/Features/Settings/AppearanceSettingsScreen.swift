@@ -33,6 +33,7 @@ struct AppearanceSettingsScreen: View {
     @AppStorage(ChatAppearance.showBadgesKey) private var showBadges: Bool = true
     @AppStorage(ChatAppearance.animatedEmotesKey) private var animatedEmotes: Bool = true
     @AppStorage(ChatAppearance.edgeToEdgeKey) private var edgeToEdge: Bool = false
+    @AppStorage(ChatAppearance.showPinnedMessagesKey) private var showPinnedMessages: Bool = true
     @AppStorage(ChatAppearance.loginNameDisplayKey) private var loginNameDisplay: ChatAppearance.LoginNameDisplay = .displayFirst
     /// App-wide light/dark/system theme (DesignSystem; RootView applies it).
     @AppStorage(AppearanceMode.storageKey) private var appearanceMode: AppearanceMode = .system
@@ -156,6 +157,13 @@ struct AppearanceSettingsScreen: View {
             // need the value to render accurately.
 
             Section {
+                Toggle(isOn: $showPinnedMessages) {
+                    SettingLabel(
+                        "Pinned Messages",
+                        systemImage: "pin",
+                        subtitle: "Show the channel's pinned message above chat"
+                    )
+                }
                 Toggle(isOn: $edgeToEdge) {
                     SettingLabel(
                         "Edge-to-Edge Chat",

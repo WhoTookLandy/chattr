@@ -39,6 +39,7 @@ public struct RootView: View {
     @AppStorage(ChatAppearance.edgeToEdgeKey) private var chatEdgeToEdge: Bool = false
     @AppStorage(ChatAppearance.loginNameDisplayKey) private var chatLoginNameDisplay: ChatAppearance.LoginNameDisplay = .displayFirst
     @AppStorage(ChatAppearance.compactBotsKey) private var chatCompactBots: Bool = false
+    @AppStorage(ChatAppearance.deletedMessageStyleKey) private var chatDeletedMessageStyle: ChatAppearance.DeletedMessageStyle = .strikethrough
     /// Observed only to re-fire the registry-sync `.task(id:)` below when
     /// the user changes the setting — consumers read the value through
     /// `ChatAppearance.chatHistoryLines()` (which also validates it).
@@ -61,7 +62,8 @@ public struct RootView: View {
             animatedEmotes: chatAnimatedEmotes,
             edgeToEdge: chatEdgeToEdge,
             loginNameDisplay: chatLoginNameDisplay,
-            compactBots: chatCompactBots
+            compactBots: chatCompactBots,
+            deletedMessageStyle: chatDeletedMessageStyle
         )
     }
 
@@ -221,6 +223,10 @@ public struct RootView: View {
         .task {
             await JSONDiskCache(subdirectory: CacheSubdirectory.emoteChannels)
                 .sweep(maxAge: 7 * 24 * 60 * 60)
+        }
+        // Load global BetterTTV / FrankerFaceZ supporter badges once per launch (#12).
+        .task {
+            await ThirdPartyBadgeStore.shared.loadGlobalBadgesIfNeeded()
         }
         // Pre-fetch global Twitch data once on first sign-in. `.task(id:)` re-fires
         // when the active userId changes (nil → userId, or A → B on account swap);

@@ -55,6 +55,19 @@ struct AboutSettingsScreen: View {
                 }
             }
 
+            Section {
+                NavigationLink {
+                    ThirdPartyLicensesScreen()
+                } label: {
+                    Label("Third-Party Licenses", systemImage: "doc.plaintext")
+                }
+                Link(destination: URL(string: "https://github.com/WhoTookLandy/chattr/issues")!) {
+                    Label("Report an Issue", systemImage: "exclamationmark.bubble")
+                }
+            } header: {
+                Text("Resources")
+            }
+
             // Always visible in Debug & TestFlight; in App Store builds hidden
             // behind 7 taps on the Version row.
             if showDeveloperSection {

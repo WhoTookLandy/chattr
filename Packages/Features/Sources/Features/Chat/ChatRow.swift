@@ -273,23 +273,39 @@ struct ChatRow: View, Equatable {
                 }
             }
         case .deletedPlaceholder:
-            // Render the original content but dimmed + struck-through.
-            // We don't change the data shape — the original `runs` stays
-            // available — so future "moderator-only reveal" features
-            // can show the original content behind the strike.
-            // 0.75 (matching the isHistorical dim), not 0.6: `.secondary` is
-            // already reduced-contrast — stacking a deep opacity cut on top
-            // compounds below the AA floor in light mode.
-            messageBody
-                .foregroundStyle(.secondary)
-                .opacity(0.75)
-                .overlay(alignment: .leading) {
-                    // Subtle strikethrough line across the row's text run.
-                    Rectangle()
-                        .fill(.tertiary)
-                        .frame(height: 1)
-                        .offset(y: -2)
+            switch appearance.deletedMessageStyle {
+            case .strikethrough:
+                // Render the original content dimmed + struck-through (#14).
+                messageBody
+                    .foregroundStyle(.secondary)
+                    .opacity(0.75)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(.tertiary)
+                            .frame(height: 1)
+                            .offset(y: -2)
+                    }
+            case .placeholder:
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if appearance.showTimestamps {
+                        timestampText
+                    }
+                    if !line.authorDisplayName.isEmpty {
+                        Text("\(line.authorDisplayName):")
+                            .font(appearance.font.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text("<message deleted>")
+                        .font(appearance.font)
+                        .italic()
+                        .foregroundStyle(.secondary)
                 }
+                .opacity(0.75)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("\(line.authorDisplayName.isEmpty ? "Message" : line.authorDisplayName): message deleted")
+            case .hide:
+                EmptyView()
+            }
         case .subBubble(let bubble):
             SubBubbleRow(bubble: bubble)
         case .raidBubble(let bubble):

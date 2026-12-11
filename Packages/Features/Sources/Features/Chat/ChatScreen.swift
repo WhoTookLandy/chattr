@@ -320,11 +320,19 @@ public struct ChatScreen: View {
         // content (zero height) when there's nothing to say. Other
         // top-of-chat banners can stack as sibling bars beside it.
         .safeAreaBar(edge: .top) {
-            OwnChatRestrictionBanner(
-                state: chatModel.ownRestriction,
-                channelLoginName: channelLoginName,
-                tabId: tabId
-            )
+            VStack(spacing: 0) {
+                PinnedMessageBanner(
+                    channelId: channelId,
+                    accountUserId: account.userId,
+                    accountStore: accountStore,
+                    canModerate: chatModel.currentUserCanModerate
+                )
+                OwnChatRestrictionBanner(
+                    state: chatModel.ownRestriction,
+                    channelLoginName: channelLoginName,
+                    tabId: tabId
+                )
+            }
         }
         // Stream context (title, category, live/viewers/uptime, or offline
         // + last live) pinned above the transcript. Its own view reading
@@ -760,9 +768,17 @@ public struct ChatScreen: View {
     ) -> ChatRow {
         let isOwnLine = line.authorUserId == dependencies.accountUserId
         let canOpenUserCard = allowUserCard && line.kind == .message && !line.authorUserId.isEmpty
+        let twitchBadges = dependencies.badgeStore?.entries(for: line.originalBadges) ?? []
+        let thirdPartyBadges = ThirdPartyBadgeStore.shared.entries(
+            forUserId: line.authorUserId,
+            includeSevenTV: EmoteSourceSettings.sevenTVBadgesEnabled(),
+            includeBTTV: EmoteSourceSettings.bttvBadgesEnabled(),
+            includeFFZ: EmoteSourceSettings.ffzBadgesEnabled()
+        )
+        let combinedBadges = thirdPartyBadges.isEmpty ? twitchBadges : (twitchBadges + thirdPartyBadges)
         return ChatRow(
             line: line,
-            badgeEntries: dependencies.badgeStore?.entries(for: line.originalBadges) ?? [],
+            badgeEntries: combinedBadges,
             onRetry: { Task { await chatModel.retry(failedLineId: line.id) } },
             onReply: { chatModel.beginReply(to: line) },
             onViewThread: {
