@@ -56,19 +56,6 @@ struct SignInView: View {
         var id: String { login }
     }
 
-    private var trimmedGuestLogin: String {
-        guestLogin.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "#@"))
-            .lowercased()
-    }
-
-    /// Twitch logins: 3–25 letters, digits or underscores.
-    private var guestLoginIsValid: Bool {
-        let login = trimmedGuestLogin
-        return (3...25).contains(login.count)
-            && login.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
-    }
-
     var body: some View {
         ScrollView {
             VStack(spacing: 28) {
@@ -272,18 +259,18 @@ struct SignInView: View {
                 .onSubmit(openGuest)
             Button("Watch", action: openGuest)
                 .font(.subheadline.weight(.semibold))
-                .disabled(!guestLoginIsValid)
+                .disabled(ChannelQuery(guestLogin).login == nil)
         }
         .padding(.horizontal, 14)
-        .frame(height: 50)
+        .frame(minHeight: 50)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 
     private func openGuest() {
-        guard guestLoginIsValid else { return }
+        guard let login = ChannelQuery(guestLogin).login else { return }
         guestFieldFocused = false
-        guestChannel = GuestTarget(login: trimmedGuestLogin)
+        guestChannel = GuestTarget(login: login)
     }
 
     @MainActor

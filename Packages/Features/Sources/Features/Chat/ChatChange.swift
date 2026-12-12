@@ -21,8 +21,7 @@ import ChatModel
 enum ChatChange: Equatable {
     /// A new line was appended at the tail of the visible list.
     case appended(ChatLine)
-    /// The line with this id left the visible list (trimmed, removed, or
-    /// newly block-filtered).
+    case trimmed(id: String)
     case removed(id: String)
     /// The line with this id changed value but kept its position AND its id
     /// (markFailed, delete-flip, chat-clear). May name a line that already
@@ -49,7 +48,7 @@ enum ChatChange: Equatable {
             switch change {
             case .appended(let line):
                 result.append(line)
-            case .removed(let id):
+            case .trimmed(let id), .removed(let id):
                 if let idx = result.firstIndex(where: { $0.id == id }) {
                     result.remove(at: idx)
                 }
@@ -83,7 +82,7 @@ enum ChatChange: Equatable {
             return belongs(line)
         case .rekeyed(let from, let line):
             return memberIds.contains(from) || belongs(line)
-        case .removed(let id):
+        case .trimmed(let id), .removed(let id):
             return memberIds.contains(id)
         case .reset:
             return true

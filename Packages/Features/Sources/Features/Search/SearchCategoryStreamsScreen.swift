@@ -1,6 +1,7 @@
 import SwiftUI
 import TwitchKit
 import DesignSystem
+import Playback
 
 /// Full-bleed list of live followed streams, reached by tapping "See all" on
 /// Search's Live Follows rail or tapping a card in Browse Categories.
@@ -35,16 +36,8 @@ struct SearchCategoryStreamsScreen: View {
         SearchBrowseCatalog.categories(from: liveFollows)
     }
 
-    private var activeCategory: String? {
-        guard let selectedCategory,
-              categories.contains(where: { $0.name == selectedCategory }) else {
-            return nil
-        }
-        return selectedCategory
-    }
-
     private var displayedStreams: [TwitchStream] {
-        SearchBrowseCatalog.streams(in: activeCategory, from: liveFollows)
+        SearchBrowseCatalog.streams(in: selectedCategory, from: liveFollows)
     }
 
     private var bottomClearance: CGFloat {
@@ -58,7 +51,7 @@ struct SearchCategoryStreamsScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                if categories.count > 1 {
+                if categories.count > 1 || selectedCategory != nil {
                     categoryChips
                 }
 
@@ -101,7 +94,7 @@ struct SearchCategoryStreamsScreen: View {
         }
         .background(Color.chatSurface.ignoresSafeArea())
         .scrollEdgeEffectStyle(.soft, for: .bottom)
-        .navigationTitle(activeCategory ?? "Live Follows")
+        .navigationTitle(selectedCategory ?? "Live Follows")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -110,11 +103,11 @@ struct SearchCategoryStreamsScreen: View {
     private var categoryChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(title: "All", isSelected: activeCategory == nil) {
+                chip(title: "All", isSelected: selectedCategory == nil) {
                     withAnimation(.snappy(duration: 0.2)) { selectedCategory = nil }
                 }
                 ForEach(categories) { category in
-                    chip(title: category.name, isSelected: activeCategory == category.name) {
+                    chip(title: category.name, isSelected: selectedCategory == category.name) {
                         withAnimation(.snappy(duration: 0.2)) { selectedCategory = category.name }
                     }
                 }

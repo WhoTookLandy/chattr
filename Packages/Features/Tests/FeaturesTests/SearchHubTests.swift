@@ -6,6 +6,25 @@ import TwitchKit
 @Suite("SearchHub (history & browse catalog)")
 struct SearchHubTests {
 
+    @Test("Channel lookup accepts a single chat prefix and uses the same name for search and direct open")
+    func prefixedLogin() {
+        for raw in ["  #Some_User9\n", "@Some_User9", "Some_User9"] {
+            let query = ChannelQuery(raw)
+            #expect(query.text == "Some_User9")
+            #expect(query.login == "some_user9")
+        }
+        #expect(ChannelQuery("#X").login == "x")
+        #expect(ChannelQuery(" # ").text.isEmpty)
+    }
+
+    @Test("Display names stay searchable without being treated as Twitch logins")
+    func displayNameSearch() {
+        #expect(ChannelQuery("  配信者  ").text == "配信者")
+        for raw in ["配信者", "two words", "name!", "#", "##name", "name@", "\u{212A}appa", String(repeating: "a", count: 26)] {
+            #expect(ChannelQuery(raw).login == nil)
+        }
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suite = "chattr.tests.search.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

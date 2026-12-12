@@ -34,6 +34,11 @@ final class PinnedMessageBannerModel {
         dismissedMessageId = pinnedMessage?.messageId
     }
 
+    func expireIfNeeded(now: Date = .now) {
+        guard let endsAt = pinnedMessage?.endsAt, endsAt <= now else { return }
+        pinnedMessage = nil
+    }
+
     /// Fetches the channel's currently pinned chat message via Helix
     /// (`GET /chat/pins`). Fails silently when the viewer lacks moderator
     /// permission or when offline so non-mods never see an error.
@@ -41,10 +46,13 @@ final class PinnedMessageBannerModel {
         guard !broadcasterId.isEmpty, !accountUserId.isEmpty else { return }
         let client = accountStore.client(forUserId: accountUserId)
         do {
-            let pinned = try await client.api.fetchPinnedChatMessage(
-                broadcasterID: broadcasterId,
-                moderatorID: accountUserId
-            )
+            let pinned = try await accountStore.withTokenRefresh(forUserId: accountUserId) {
+                try await client.api.fetchPinnedChatMessage(
+                    broadcasterID: broadcasterId,
+                    moderatorID: accountUserId
+                )
+            }
+            guard !Task.isCancelled else { return }
             apply(pinned)
         } catch {
             // Twitch restricts GET /chat/pins to the broadcaster / moderators
@@ -66,13 +74,15 @@ struct PinnedMessageBanner: View {
     @State private var model = PinnedMessageBannerModel()
 
     var body: some View {
-        Group {
-            if showPinnedMessages, let message = model.visibleMessage() {
+        let enabled = showPinnedMessages && (canModerate || channelId == accountUserId)
+        VStack(spacing: 0) {
+            if enabled, let message = model.visibleMessage(), message.broadcasterId == channelId {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "pin.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .padding(.top, 2)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(message.senderUserName)
@@ -84,6 +94,8 @@ struct PinnedMessageBanner: View {
                             .foregroundStyle(.primary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Pinned message from \(message.senderUserName): \(message.message.text)")
 
                     Button {
                         withAnimation(.snappy(duration: 0.2)) {
@@ -93,7 +105,8 @@ struct PinnedMessageBanner: View {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(6)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss pinned message")
@@ -103,11 +116,20 @@ struct PinnedMessageBanner: View {
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
-                .accessibilityElement(children: .combine)
+                .task(id: message.endsAt) {
+                    guard let deadline = message.endsAt else { return }
+                    let delay = deadline.timeIntervalSinceNow
+                    if delay > 0 {
+                        do { try await Task.sleep(for: .seconds(delay)) }
+                        catch { return }
+                    }
+                    model.expireIfNeeded()
+                }
             }
         }
-        .task(id: "\(channelId)-\(accountUserId)-\(canModerate)") {
-            guard showPinnedMessages, canModerate || channelId == accountUserId else { return }
+        .task(id: "\(channelId)-\(accountUserId)-\(enabled)") {
+            model.apply(nil)
+            guard enabled else { return }
             await model.refresh(
                 broadcasterId: channelId,
                 accountUserId: accountUserId,

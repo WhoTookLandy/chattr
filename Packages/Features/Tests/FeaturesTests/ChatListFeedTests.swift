@@ -347,6 +347,47 @@ struct ChatListFeedTests {
         rig.expectInSync()
     }
 
+    @Test("Hide Completely removes moderated rows during scrollback without releasing the backlog")
+    func unpinnedHidesDeletedMessages() {
+        var rig = Rig(cap: 4)
+        rig.transcript.buffer.setHidesDeleted(true)
+        for id in ["old", "keep", "recent", "other"] {
+            rig.transcript.buffer.append(line(id))
+        }
+        rig.update()
+        rig.pinned = false
+        rig.transcript.buffer.append(line("new"))
+        rig.update()
+        #expect(rig.mirror.ids == ["old", "keep", "recent", "other"])
+
+        for id in ["old", "recent", "new"] {
+            rig.transcript.buffer.mutate(id: id) { $0.markingDeleted() }
+        }
+        rig.update()
+        #expect(rig.mirror.ids == ["keep", "other"])
+        rig.pinned = true
+        rig.update()
+        rig.expectInSync()
+    }
+
+    @Test("A timeout hides only the affected author without jumping to live chat")
+    func unpinnedHidesTimedOutAuthor() {
+        var rig = Rig(cap: 3)
+        rig.transcript.buffer.setHidesDeleted(true)
+        rig.transcript.buffer.append(line("old", author: "reader"))
+        rig.transcript.buffer.append(line("first", author: "bot"))
+        rig.transcript.buffer.append(line("last", author: "bot"))
+        rig.update()
+        rig.pinned = false
+        rig.transcript.buffer.append(line("new", author: "reader"))
+        rig.transcript.buffer.mutateMatching(authorUserId: "bot") { $0.markingDeleted() }
+        rig.update()
+        #expect(rig.mirror.ids == ["old"])
+        rig.pinned = true
+        rig.update()
+        rig.expectInSync()
+    }
+
     @Test("unpinned: the user's own on-screen send is swapped to its delivered row immediately")
     func unpinnedRekeyAppliesNow() {
         var rig = Rig()
@@ -500,6 +541,7 @@ struct ChatListFeedTests {
         for seed in UInt64(1)...UInt64(40) {
             var rng = SplitMix64(seed: seed)
             var rig = Rig(cap: 12, logCapacity: 6, maxDeferred: 25)
+            rig.transcript.buffer.setHidesDeleted(seed.isMultiple(of: 2))
             var next = 0
             var pending: [String] = []
 
