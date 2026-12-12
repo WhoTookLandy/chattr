@@ -174,5 +174,14 @@ struct ChatBacklogFeaturesTests {
         // Past endsAt hides automatically.
         let afterExpiry = ISO8601DateFormatter().date(from: "2026-12-01T00:11:00Z")!
         #expect(model.visibleMessage(now: afterExpiry) == nil)
+        model.expireIfNeeded(now: now)
+        #expect(model.pinnedMessage?.messageId == "pin-2")
+        model.expireIfNeeded(now: try #require(pin2.endsAt))
+        #expect(model.pinnedMessage == nil)
+
+        let permanent = try decodePinned(id: "pin-3", endsAtISO: nil)
+        model.apply(permanent)
+        model.expireIfNeeded(now: .distantFuture)
+        #expect(model.pinnedMessage?.messageId == "pin-3")
     }
 }

@@ -23,17 +23,13 @@ struct ViewerListSheet: View {
 
     private enum LoadState {
         case loading
-        case loaded
+        case loaded(ViewerListPages)
         case notModerator
         case missingScope
         case failed
     }
 
     @State private var state: LoadState = .loading
-    @State private var chatters: [TwitchChatter] = []
-    @State private var total: Int?
-    @State private var cursor: String?
-    @State private var isLoadingMore = false
     @State private var query = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(\.channelStatus) private var channelStatus
@@ -42,14 +38,6 @@ struct ViewerListSheet: View {
     /// The stream's viewer count, shown even when the list isn't available.
     private var viewerCount: Int? {
         ChannelStatusStore.liveStream(for: channel.channelId, status: channelStatus, follows: followsStore)?.viewerCount
-    }
-
-    private var filtered: [TwitchChatter] {
-        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !needle.isEmpty else { return chatters }
-        return chatters.filter {
-            $0.userLogin.contains(needle) || $0.userName.lowercased().contains(needle)
-        }
     }
 
     var body: some View {
@@ -76,10 +64,23 @@ struct ViewerListSheet: View {
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .loaded:
+        case .loaded(let pages):
+            let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let matches = needle.isEmpty ? pages.chatters : pages.chatters.filter {
+                $0.userLogin.contains(needle) || $0.userName.lowercased().contains(needle)
+            }
             List {
                 Section {
-                    ForEach(filtered, id: \.userId) { chatter in
+                    if matches.isEmpty {
+                        if !needle.isEmpty {
+                            Text(pages.cursor == nil ? "No matching viewers." : "No matches among the viewers loaded so far.")
+                                .foregroundStyle(.secondary)
+                        } else if pages.cursor == nil {
+                            Text("No one is in chat right now.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(matches, id: \.userId) { chatter in
                         HStack {
                             Text(chatter.userName)
                                 .font(.body)
@@ -90,32 +91,36 @@ struct ViewerListSheet: View {
                             }
                         }
                     }
-                    if let nextCursor = cursor {
-                        if query.isEmpty {
+                    if let nextCursor = pages.cursor {
+                        if needle.isEmpty && !pages.needsRetry {
                             HStack {
                                 Spacer()
                                 ProgressView()
                                 Spacer()
                             }
-                            .task(id: nextCursor) { await loadMore() }
+                            .task(id: nextCursor) { await pages.loadMore { try await fetchPage(after: $0) } }
                         } else {
+                            if pages.needsRetry {
+                                Text("Couldn’t load more viewers.")
+                                    .foregroundStyle(.secondary)
+                            }
                             Button {
-                                Task { await loadMore() }
+                                Task { await pages.loadMore { try await fetchPage(after: $0) } }
                             } label: {
                                 HStack(spacing: 8) {
-                                    if isLoadingMore {
+                                    if pages.isLoadingMore {
                                         ProgressView()
                                             .controlSize(.small)
                                     }
-                                    Text(loadMoreSearchLabel)
+                                    Text(pages.needsRetry ? "Try Again" : loadMoreSearchLabel(pages))
                                 }
                                 .frame(maxWidth: .infinity)
                             }
-                            .disabled(isLoadingMore)
+                            .disabled(pages.isLoadingMore)
                         }
                     }
                 } header: {
-                    Text(headerText)
+                    Text(headerText(pages))
                 }
             }
             .searchable(text: $query, prompt: "Search viewers")
@@ -143,19 +148,19 @@ struct ViewerListSheet: View {
         }
     }
 
-    private var headerText: String {
-        let shown = total ?? chatters.count
+    private func headerText(_ pages: ViewerListPages) -> String {
+        let shown = pages.total ?? pages.chatters.count
         if let viewerCount {
             return "\(shown.formatted()) in chat · \(viewerCount.formatted()) watching"
         }
         return "\(shown.formatted()) in chat"
     }
 
-    private var loadMoreSearchLabel: String {
-        if let total {
-            return "Load more viewers (\(chatters.count.formatted()) of \(total.formatted()) loaded)"
+    private func loadMoreSearchLabel(_ pages: ViewerListPages) -> String {
+        if let total = pages.total {
+            return "Load more viewers (\(pages.chatters.count.formatted()) of \(total.formatted()) loaded)"
         }
-        return "Load more viewers (\(chatters.count.formatted()) loaded)"
+        return "Load more viewers (\(pages.chatters.count.formatted()) loaded)"
     }
 
     private func unavailable(
@@ -201,10 +206,7 @@ struct ViewerListSheet: View {
     private func loadFirstPage() async {
         do {
             let page = try await fetchPage(after: nil)
-            chatters = page.data.sorted { $0.userLogin < $1.userLogin }
-            total = page.total
-            cursor = page.pagination?.cursor
-            state = .loaded
+            state = .loaded(ViewerListPages(firstPage: page))
         } catch let error as HelixError {
             switch error {
             case .forbidden:
@@ -219,30 +221,6 @@ struct ViewerListSheet: View {
         } catch {
             logger.warning("Viewer list load failed for #\(channel.channelLoginName, privacy: .public): \(error.localizedDescription, privacy: .public)")
             state = .failed
-        }
-    }
-
-    private func loadMore() async {
-        guard let after = cursor, !isLoadingMore else { return }
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        do {
-            let page = try await fetchPage(after: after)
-            var seen = Set(chatters.map(\.userId))
-            var merged = chatters
-            for chatter in page.data where seen.insert(chatter.userId).inserted {
-                merged.append(chatter)
-            }
-            chatters = merged.sorted { $0.userLogin < $1.userLogin }
-            cursor = page.pagination?.cursor
-        } catch is CancellationError {
-            // Scrolled away or started searching — keep `cursor` so pagination
-            // resumes when the footer re-appears.
-        } catch let urlError as URLError where urlError.code == .cancelled {
-            // URLSession cancellation on view tear-down/search — keep `cursor`.
-        } catch {
-            logger.warning("Viewer list pagination failed for #\(channel.channelLoginName, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            cursor = nil
         }
     }
 }

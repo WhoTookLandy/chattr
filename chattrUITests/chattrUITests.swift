@@ -34,6 +34,21 @@ final class chattrUITests: XCTestCase {
     }
 
     @MainActor
+    func testDirectChannelSearch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiPreview", "-uiPreviewTab", "search"]
+        app.launch()
+
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText("#X")
+        XCTAssertTrue(app.buttons["Open #x"].waitForExistence(timeout: 3))
+        field.typeText("!")
+        XCTAssertTrue(app.buttons["Open #x"].waitForNonExistence(timeout: 3))
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {

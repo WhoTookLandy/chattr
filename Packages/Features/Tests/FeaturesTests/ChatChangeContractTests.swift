@@ -280,7 +280,8 @@ struct ChatChangeContractTests {
         #expect(touches(.appended(reply("r2", root: "root"))))        // new reply
         #expect(touches(.appended(line("root"))))                     // root itself
         #expect(touches(.reconfigured(line("r1"))))                   // member edited (deleted)
-        #expect(touches(.removed(id: "r1")))                          // member trimmed
+        #expect(touches(.removed(id: "r1")))
+        #expect(touches(.trimmed(id: "r1")))                          // member trimmed
         #expect(touches(.rekeyed(from: "pending-1", to: reply("msg-1", root: "root"))))  // my reply delivered
         #expect(touches(.rekeyed(from: "r1", to: line("r1b"))))       // member re-keyed
         #expect(touches(.reset([])))

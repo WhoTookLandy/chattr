@@ -3,6 +3,7 @@ import Accounts
 import TwitchKit
 import Core
 import DesignSystem
+import Playback
 import Nuke
 import NukeUI
 import os
@@ -41,28 +42,11 @@ struct AddChannelView: View {
     @State private var isSearching = false
     /// Set while a manual "Open #name" resolve is in flight, so the row
     /// shows a spinner and can't be double-tapped.
-    @State private var isResolvingManual = false
-    @State private var errorMessage: String?
+    @State private var resolvingLogin: String?
+    @State private var lookupError: String?
+    @State private var searchError: String?
 
-    /// Trimmed, lowercased query — Twitch logins are lowercase. Used for
-    /// the manual-entry "Open #login" affordance and dedup against search
-    /// results.
-    private var manualLogin: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-
-    /// True when the query looks like a plausible Twitch login (1–25 chars,
-    /// alphanumeric + underscore). Gates the manual-entry row so it doesn't
-    /// show for partial/invalid input.
-    private var manualLoginIsPlausible: Bool {
-        let login = manualLogin
-        guard (1...25).contains(login.count) else { return false }
-        return login.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
-    }
-
-    private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var channelQuery: ChannelQuery { ChannelQuery(query) }
 
     private var liveFollows: [TwitchStream] {
         followsStore?.liveStreamsOrdered ?? []
@@ -84,10 +68,17 @@ struct AddChannelView: View {
         NavigationStack(path: $path) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if trimmedQuery.isEmpty {
+                    if channelQuery.text.isEmpty {
                         hubContent
                     } else {
                         activeSearchContent
+                    }
+                    if let errorMessage = lookupError ?? searchError {
+                        Text(errorMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 12)
                     }
                 }
                 .padding(.bottom, bottomClearance)
@@ -134,6 +125,14 @@ struct AddChannelView: View {
             // we only hit Helix once the user pauses.
             .task(id: query) {
                 await runSearch()
+            }
+            .onChange(of: query) {
+                resolvingLogin = nil
+                lookupError = nil
+            }
+            .onDisappear { resolvingLogin = nil }
+            .task(id: resolvingLogin) {
+                if let resolvingLogin { await openManual(login: resolvingLogin) }
             }
         }
     }
@@ -260,7 +259,7 @@ struct AddChannelView: View {
                 Image(systemName: "xmark")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.tertiary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -416,14 +415,15 @@ struct AddChannelView: View {
         // Manual-entry affordance: open the exact typed channel.
         // Shows when the query is a plausible login AND isn't
         // already the first search result (avoid a redundant row).
-        if manualLoginIsPlausible,
-           results.first?.broadcasterLogin.lowercased() != manualLogin {
+        if let manualLogin = channelQuery.login,
+           resolvingLogin != nil || results.first?.broadcasterLogin.lowercased() != manualLogin {
             searchSectionTitle("Direct")
             Button {
-                Task { await openManual(login: manualLogin) }
+                resolvingLogin = manualLogin
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "number")
+                        .accessibilityHidden(true)
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 42, height: 42)
@@ -432,7 +432,7 @@ struct AddChannelView: View {
                         .font(.body.weight(.medium))
                         .foregroundStyle(.primary)
                     Spacer()
-                    if isResolvingManual {
+                    if resolvingLogin != nil {
                         ProgressView()
                     }
                 }
@@ -441,7 +441,7 @@ struct AddChannelView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(isResolvingManual)
+            .disabled(resolvingLogin != nil)
         }
 
         if !followingMatches.isEmpty {
@@ -498,17 +498,9 @@ struct AddChannelView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
-        } else if !manualLogin.isEmpty && !manualLoginIsPlausible && followingMatches.isEmpty {
+        } else if channelQuery.login == nil && followingMatches.isEmpty && searchError == nil {
             ContentUnavailableView.search(text: query)
                 .padding(.top, 48)
-        }
-
-        if let errorMessage {
-            Text(errorMessage)
-                .font(.footnote)
-                .foregroundStyle(.red)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
         }
     }
 
@@ -525,7 +517,7 @@ struct AddChannelView: View {
     /// While typing: followed channels that match, ahead of the network
     /// search (instant, and usually what you meant).
     private var matchingFollowedChannels: [FollowedChannel] {
-        let needle = trimmedQuery.lowercased()
+        let needle = channelQuery.text.lowercased()
         guard let followsStore, !needle.isEmpty else { return [] }
         let channels = followsStore.sortedAllChannels
         let keys = followsStore.sortedAllChannelSearchKeys
@@ -540,16 +532,11 @@ struct AddChannelView: View {
     // MARK: - Search
 
     private func runSearch() async {
-        let trimmed = trimmedQuery
-        guard trimmed.count >= 2 else {
-            results = []
-            isSearching = false
-            // A failure message from a longer query shouldn't outlive the
-            // query that produced it (e.g. backspacing to one character,
-            // or a restored sheet re-running with a stale draft query).
-            errorMessage = nil
-            return
-        }
+        let trimmed = channelQuery.text
+        results = []
+        searchError = nil
+        isSearching = trimmed.count >= 2
+        guard isSearching else { return }
         // Debounce — if the user keeps typing, this task is cancelled and
         // the sleep throws before we hit the network.
         do {
@@ -558,9 +545,7 @@ struct AddChannelView: View {
             return  // cancelled by the next keystroke
         }
 
-        isSearching = true
-        errorMessage = nil
-        defer { isSearching = false }
+        defer { if !Task.isCancelled { isSearching = false } }
 
         let client = accountStore.client(for: account)
         do {
@@ -575,9 +560,9 @@ struct AddChannelView: View {
         } catch is CancellationError {
             // Superseded by a newer query — ignore.
         } catch {
+            guard !Task.isCancelled else { return }
             logger.warning("Channel search failed: \(error.localizedDescription, privacy: .public)")
-            errorMessage = "Search failed: \(error.localizedDescription)"
-            results = []
+            searchError = "Search failed: \(error.localizedDescription)"
         }
     }
 
@@ -589,6 +574,8 @@ struct AddChannelView: View {
         displayName: String,
         profileImageURL: URL?
     ) {
+        resolvingLogin = nil
+        lookupError = nil
         guard let item = RecentSearchItem.channel(
             id: id,
             login: login,
@@ -645,7 +632,7 @@ struct AddChannelView: View {
                 ))
                 if showsCancelButton { dismiss() }
             } else {
-                Task { await openManual(login: login) }
+                resolvingLogin = login
             }
         }
     }
@@ -674,16 +661,17 @@ struct AddChannelView: View {
     /// Resolve a manually-typed login via Helix `fetchUser(login:)`, then
     /// open it. Surfaces a friendly error if the channel doesn't exist.
     private func openManual(login: String) async {
-        guard !isResolvingManual else { return }
-        isResolvingManual = true
-        errorMessage = nil
-        defer { isResolvingManual = false }
+        lookupError = nil
+        defer {
+            if !Task.isCancelled, resolvingLogin == login { resolvingLogin = nil }
+        }
 
         let client = accountStore.client(for: account)
         do {
             let user = try await accountStore.withTokenRefresh(for: account) { [login] in
                 try await client.api.fetchUser(login: login)
             }
+            guard !Task.isCancelled, resolvingLogin == login else { return }
             let profileURL = URL(string: user.profileImageUrl)
             recordRecentChannel(
                 id: user.id,
@@ -699,9 +687,13 @@ struct AddChannelView: View {
                 profileImageURL: profileURL
             ))
             if showsCancelButton { dismiss() }
+        } catch HelixError.notFound {
+            guard !Task.isCancelled, resolvingLogin == login else { return }
+            lookupError = "Couldn't find a channel named \"\(login)\"."
         } catch {
+            guard !Task.isCancelled, resolvingLogin == login else { return }
             logger.warning("Manual channel resolve failed for \(login, privacy: .public): \(error.localizedDescription)")
-            errorMessage = "Couldn't find a channel named \"\(login)\"."
+            lookupError = "Couldn't open #\(login). Please try again."
         }
     }
 

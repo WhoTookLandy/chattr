@@ -48,7 +48,7 @@ struct ChatListEdit: Equatable {
 ///
 /// ## Reading scrollback (unpinned)
 ///
-/// While the list is not pinned to the live edge, appends and removals are
+/// While the list is not pinned to the live edge, appends and trims are
 /// deferred instead of applied: at 100+ msg/s the buffer's front-trim would
 /// otherwise delete the very rows being read (and force an anchor-restoring
 /// layout pass per flush). Edits to rows on screen still apply immediately —
@@ -213,6 +213,8 @@ struct ChatListFeed {
                 // unseen.
                 clearDeferred()
                 process(change)
+            case .removed(let id) where liveIds.contains(id) && !deferredIds.contains(id):
+                process(change)
             case .reconfigured(let line) where liveIds.contains(line.id) && !deferredIds.contains(line.id):
                 // A row on screen changed value in place (moderation strike,
                 // send failure), with nothing but possibly its own trim
@@ -240,7 +242,7 @@ struct ChatListFeed {
         switch change {
         case .appended(let line), .reconfigured(let line):
             deferredIds.insert(line.id)
-        case .removed(let id):
+        case .trimmed(let id), .removed(let id):
             deferredRemovals.insert(id)
         case .rekeyed(let from, let line):
             deferredIds.insert(from)
@@ -337,7 +339,7 @@ struct ChatListFeed {
             pendingAppendSet.insert(id)
             enterLive(id)
 
-        case .removed(let id):
+        case .trimmed(let id), .removed(let id):
             guard liveIds.contains(id) else { return }
             linesByID[id] = nil
             if pendingAppendSet.remove(id) != nil {

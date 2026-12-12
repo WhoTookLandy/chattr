@@ -235,45 +235,32 @@ struct ChatBuffer {
     }
 
     /// Transforms every line in the window (chat-clear shape). `transform` must
-    /// preserve `authorUserId` (so visibility is unchanged) and `id` (so the
+    /// preserve `authorUserId` and `id` (so the
     /// id→index side table stays valid) — true for the only caller,
     /// `markingDeleted()`. Recently trimmed lines are transformed too.
     mutating func mutateAll(_ transform: (ChatLine) -> ChatLine) {
-        mutateTrimmed { transform($0) }
-        guard head < storage.count else { return }
-        for i in head..<storage.count {
-            storage[i] = transform(storage[i])
-        }
-        if hidesDeleted {
-            rebuildVisible()
-            pendingChanges.append(.reset(lines))
-            return
-        }
-        for i in linesHead..<_lines.count {
-            let new = transform(_lines[i])
-            _lines[i] = new
-            pendingChanges.append(.reconfigured(new))
-        }
+        mutateRows(where: { _ in true }, transform)
     }
 
     /// Transforms every line authored by `authorUserId` (user-timeout shape),
     /// recently trimmed ones included.
     mutating func mutateMatching(authorUserId: String, _ transform: (ChatLine) -> ChatLine) {
-        mutateTrimmed { $0.authorUserId == authorUserId ? transform($0) : nil }
-        guard head < storage.count else { return }
-        for i in head..<storage.count where storage[i].authorUserId == authorUserId {
-            storage[i] = transform(storage[i])
+        mutateRows(where: { $0.authorUserId == authorUserId }, transform)
+    }
+
+    private mutating func mutateRows(where matches: (ChatLine) -> Bool, _ transform: (ChatLine) -> ChatLine) {
+        mutateTrimmed { matches($0) ? transform($0) : nil }
+        var changed = false
+        for index in head..<storage.count where matches(storage[index]) {
+            let old = storage[index]
+            let new = transform(old)
+            guard old != new else { continue }
+            storage[index] = new
+            guard isVisible(old) else { continue }
+            changed = true
+            pendingChanges.append(isVisible(new) ? .reconfigured(new) : .removed(id: old.id))
         }
-        if hidesDeleted {
-            rebuildVisible()
-            pendingChanges.append(.reset(lines))
-            return
-        }
-        for i in linesHead..<_lines.count where _lines[i].authorUserId == authorUserId {
-            let new = transform(_lines[i])
-            _lines[i] = new
-            pendingChanges.append(.reconfigured(new))
-        }
+        if changed { rebuildVisible() }
     }
 
     /// Empties the buffer (keeps the configured `cap` and block set).
@@ -339,7 +326,7 @@ struct ChatBuffer {
         let new = transform(old)
         guard new.id == id, new != old else { return }
         trimmed[id] = new
-        pendingChanges.append(.reconfigured(new))
+        pendingChanges.append(isVisible(new) ? .reconfigured(new) : .removed(id: id))
     }
 
     /// Bulk edit of recently trimmed lines; `edit` returns nil to skip one.
@@ -352,7 +339,7 @@ struct ChatBuffer {
         }
         for line in changed {
             trimmed[line.id] = line
-            pendingChanges.append(.reconfigured(line))
+            pendingChanges.append(isVisible(line) ? .reconfigured(line) : .removed(id: line.id))
         }
     }
 
@@ -428,7 +415,7 @@ struct ChatBuffer {
             // — O(1) — instead of an O(visible) `removeFirst` memmove.
             if isVisible(dropped), linesHead < _lines.count {
                 linesHead += 1
-                pendingChanges.append(.removed(id: dropped.id))
+                pendingChanges.append(.trimmed(id: dropped.id))
                 retainTrimmed(dropped)
             }
         }
